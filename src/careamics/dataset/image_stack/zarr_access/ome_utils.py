@@ -9,10 +9,11 @@ from typing import Any, Literal, TypeAlias
 import numpy as np
 import zarr
 from pydantic import ValidationError
-from yaozarrs import validate_ome_object
+from yaozarrs import bioformats2raw_series, validate_ome_object
 from yaozarrs.v05 import Bf2Raw, Dataset, Image, LabelImage, Plate, Series
 
 from .zarr_access import ZarrNode
+from .zarr_access_utils import file_uri_to_path
 from .zarr_hierarchy_utils import open_zarr_group
 
 OMEType: TypeAlias = Image | Bf2Raw | Plate | LabelImage | Series
@@ -357,39 +358,6 @@ def _resolve_dataset(
     )
 
 
-def _get_collection_image_paths(group: zarr.Group) -> list[str]:
-    """Return image-group paths for an OME image collection.
-
-    Parameters
-    ----------
-    group : zarr.Group
-        Collection root group.
-
-    Returns
-    -------
-    list[str]
-        Image-group paths within the collection.
-    """
-    if "OME" in group and isinstance(group["OME"], zarr.Group):
-        ome_group = group["OME"]
-        ome_metadata = _get_ome_metadata(ome_group)
-        if ome_metadata is None:
-            raise ValueError(
-                f"OME-Zarr collection '{group.store_path}' is missing valid "
-                "OME/series metadata."
-            )
-        if not isinstance(ome_metadata, Series):
-            raise ValueError(
-                f"OME-Zarr collection '{group.store_path}' has invalid OME metadata in "
-                "its OME group."
-            )
-        return ome_metadata.series
-
-    raise ValueError(
-        f"OME-Zarr collection '{group.store_path}' is missing its OME group."
-    )
-
-
 def _model_to_dict(model: Any) -> dict[str, Any]:
     """Return a Pydantic model as a dictionary.
 
@@ -496,7 +464,15 @@ def resolve_ome_zarr_nodes(
     # collection of images
     elif isinstance(ome_metadata, Bf2Raw):
         resolved_nodes: list[ResolvedOMEZarrNode] = []
-        for image_group_path in _get_collection_image_paths(group):
+        # the images of the collection, in the order the bioformats2raw spec finds them
+        collection_path = file_uri_to_path(group_node.store_uri) / group_node.path
+        image_group_paths = bioformats2raw_series(collection_path)
+        if not image_group_paths:  # no `OME/series` list, and no image group `0`
+            raise ValueError(
+                f"OME-Zarr collection '{group_node.source}' has no images: it has no "
+                "OME/series metadata and no image group '0'."
+            )
+        for image_group_path in image_group_paths:
             child_node = ZarrNode(
                 store_uri=group_node.store_uri,
                 path=image_group_path,
