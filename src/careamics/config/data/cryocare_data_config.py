@@ -268,6 +268,7 @@ class CryoCAREDataConfig(DataConfig[CryoCAREAugs]):
         new_channels: Sequence[int] | Literal["all"] | None = None,
         new_in_memory: bool | None = None,
         new_dataloader_params: dict[str, Any] | None = None,
+        new_ome_scale: str | None = None,
     ) -> "CryoCAREDataConfig":
         """Convert mode while preserving CryoCARE-specific fields.
 
@@ -293,6 +294,8 @@ class CryoCAREDataConfig(DataConfig[CryoCAREAugs]):
             New in-memory loading setting.
         new_dataloader_params : dict of {str: Any} or None, default=None
             New dataloader parameters.
+        new_ome_scale : str or None, default=None
+            New OME scale to use when loading OME-Zarr files.
 
         Returns
         -------
