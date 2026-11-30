@@ -151,10 +151,54 @@ def build_default_ome_metadata(node: ZarrNode, axes: str) -> OMEZarrMetadata:
     )
 
 
+def _inline_vector(
+    transform: dict[str, Any], group: zarr.Group | None
+) -> dict[str, Any]:
+    """Replace a scale or translation vector stored at a `path` with its values.
+
+    OME-NGFF allows `scale` and `translation` vectors to be stored as binary data at
+    a `path` in the container, resolved here against the image group.
+
+    Parameters
+    ----------
+    transform : dict[str, Any]
+        Serialized coordinate transformation.
+    group : zarr.Group or None
+        Image group holding the OME metadata.
+
+    Returns
+    -------
+    dict[str, Any]
+        Transformation with its vector inline.
+
+    Raises
+    ------
+    ValueError
+        If the vector is stored at a path that is not a 1D array of the group.
+    """
+    if "path" not in transform:
+        return transform
+
+    path = transform["path"]
+    try:
+        array = group[path] if group is not None else None
+    except KeyError:
+        array = None
+    if not isinstance(array, zarr.Array) or array.ndim != 1:
+        raise ValueError(
+            f"OME-NGFF {transform['type']} vector stored at path '{path}' is not a 1D "
+            "array of the image group."
+        )
+    inline = {key: value for key, value in transform.items() if key != "path"}
+    inline[transform["type"]] = np.asarray(array[:], dtype=np.float64).tolist()
+    return inline
+
+
 def build_ome_metadata(
     image_group_path: str,
     level: str,
     ome_metadata: Image,
+    group: zarr.Group | None = None,
 ) -> OMEZarrMetadata:
     """Build internal OME metadata from validated OME-Zarr metadata.
 
@@ -166,6 +210,9 @@ def build_ome_metadata(
         Multiscale level.
     ome_metadata : Image
         OME image metadata.
+    group : zarr.Group or None, default=None
+        Image group holding the metadata, used to read scale or translation vectors
+        stored at a `path`.
 
     Returns
     -------
@@ -176,7 +223,10 @@ def build_ome_metadata(
 
     _, dataset_metadata = _resolve_dataset(ome_metadata, level)
     coordinate_transformations = dataset_metadata.coordinateTransformations
-    transforms = [_model_to_dict(transform) for transform in coordinate_transformations]
+    transforms = [
+        _inline_vector(_model_to_dict(transform), group)
+        for transform in coordinate_transformations
+    ]
 
     return OMEZarrMetadata(
         layout="image" if is_img_layout else "collection",
@@ -206,6 +256,11 @@ def _raise_for_unsupported_ome_metadata(ome_metadata: OMEType, source: str) -> N
     NotImplementedError
         If the OME metadata are not supported.
     """
+    version = str(getattr(ome_metadata, "version", ""))
+    if version.startswith("0.6"):
+        raise NotImplementedError(
+            f"OME-Zarr {version} metadata is not supported yet: '{source}'."
+        )
     if isinstance(ome_metadata, Plate):
         raise NotImplementedError(
             f"OME-Zarr plate/HCS hierarchies are not supported yet: '{source}'."
@@ -434,6 +489,7 @@ def resolve_ome_zarr_nodes(
                     image_group_path=image_group_path,
                     level=dataset_path,
                     ome_metadata=ome_metadata,
+                    group=group,
                 ).to_additional_metadata(),
             )
         ]

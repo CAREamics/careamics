@@ -1,8 +1,10 @@
+import shutil
 from contextlib import nullcontext as does_not_raise
 
+import numpy as np
 import pytest
 import zarr
-from yaozarrs import v05
+from yaozarrs import DimSpec, v05, v06
 
 from careamics.dataset.image_stack.zarr_access import ZarrNode, path_to_file_uri
 from careamics.dataset.image_stack.zarr_access.ome_utils import (
@@ -237,7 +239,6 @@ def test_resolve_dataset_accepts_named_scale():
 
 
 class TestCollectionImagePaths:
-
     def test_get_collection_image_paths_missing(self, single_image_ome_zarr_path):
         group = zarr.open(single_image_ome_zarr_path)
         with pytest.raises(ValueError, match="is missing"):
@@ -250,7 +251,6 @@ class TestCollectionImagePaths:
 
 
 class TestResolveOMEZarrNodes:
-
     def test_single_image(self, single_image_ome_zarr_path):
         zarr_node = ZarrNode(
             store_uri=path_to_file_uri(single_image_ome_zarr_path), path=""
@@ -264,8 +264,48 @@ class TestResolveOMEZarrNodes:
         assert len(resolve_ome_zarr_nodes(zarr_node)) == 2
 
 
-class TestGetOMEArrayMetadata:
+def test_vectors_at_path_are_inlined(single_image_ome_zarr_path, tmp_path):
+    """Scale and translation vectors stored at a `path` are read into the metadata."""
+    path = shutil.copytree(single_image_ome_zarr_path, tmp_path / "image.zarr")
+    group = zarr.open_group(path, mode="a")
+    # store level 0's scale and translation as "s" and "t" arrays, not inline
+    # this is a valid OME-Zarr 0.5 representation, and careamics should pass it through
+    # to the output metadata as inline vectors
+    s = [0.5, 0.25]
+    t = [10.0, 20.0]
+    group.create_array("s", data=np.array(s))
+    group.create_array("t", data=np.array(t))
+    image = v05.Image.model_validate(group.attrs["ome"])
+    image.multiscales[0].datasets[0].coordinateTransformations = [
+        v05.ScaleTransformation(path="s"),
+        v05.TranslationTransformation(path="t"),
+    ]
+    group.attrs["ome"] = image.model_dump(mode="json")
+    node = ZarrNode(store_uri=path_to_file_uri(path), path="")
 
+    resolved = resolve_ome_zarr_nodes(node)
+
+    transforms = resolved[0].additional_metadata["ome"]["coordinate_transformations"]
+    assert transforms == [
+        {"type": "scale", "scale": s},
+        {"type": "translation", "translation": t},
+    ]
+
+
+def test_ome_zarr_06_not_supported(tmp_path):
+    """OME-Zarr 0.6 images are rejected rather than loaded as plain Zarr arrays."""
+    dims = [DimSpec(name="y"), DimSpec(name="x")]
+    image = v06.Image(multiscales=[v06.Multiscale.from_dims(dims)])
+    group = zarr.open_group(tmp_path / "image.zarr", mode="w")
+    group.create_array("0", data=np.zeros((16, 16), dtype=np.float32))
+    group.attrs["ome"] = image.model_dump(mode="json")
+    node = ZarrNode(store_uri=path_to_file_uri(tmp_path / "image.zarr"), path="")
+
+    with pytest.raises(NotImplementedError, match=r"OME-Zarr 0\.6"):
+        resolve_ome_zarr_nodes(node)
+
+
+class TestGetOMEArrayMetadata:
     def test_single_image(self, single_image_ome_zarr_path):
         zarr_node = ZarrNode(
             store_uri=path_to_file_uri(single_image_ome_zarr_path), path="1"
