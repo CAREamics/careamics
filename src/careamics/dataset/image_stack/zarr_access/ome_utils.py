@@ -8,16 +8,23 @@ from typing import Any, Literal, TypeAlias
 
 import numpy as np
 import zarr
-from pydantic import ValidationError
-from yaozarrs import bioformats2raw_series, validate_ome_object
-from yaozarrs.v05 import Bf2Raw, Dataset, Image, LabelImage, Plate, Series
+from yaozarrs import bioformats2raw_series, open_group, v04, v05, v06
 
 from .zarr_access import ZarrNode
 from .zarr_access_utils import file_uri_to_path
 from .zarr_hierarchy_utils import open_zarr_group
 
-OMEType: TypeAlias = Image | Bf2Raw | Plate | LabelImage | Series
+AnyOMEMetadata: TypeAlias = v06.OMEMetadata | v05.OMEMetadata | v04.OMEZarrGroupJSON
+"""Union type for anything that can live in the "ome" key of a `zarr.json` file."""
 
+OMEImage: TypeAlias = v05.Image | v04.Image
+"""OME-NGFF image metadata supported by CAREamics (OME-Zarr 0.4 and 0.5)."""
+
+OMEBf2Raw: TypeAlias = v05.Bf2Raw | v04.Bf2Raw
+"""bioformats2raw collection metadata supported by CAREamics (OME-Zarr 0.4 and 0.5)."""
+
+OMEDataset: TypeAlias = v05.Dataset | v04.Dataset
+"""Multiscale dataset (level) metadata of an `OMEImage`."""
 
 # --- Internal OME-NGFF metadata representation
 
@@ -198,7 +205,7 @@ def _inline_vector(
 def build_ome_metadata(
     image_group_path: str,
     level: str,
-    ome_metadata: Image,
+    ome_metadata: OMEImage,
     group: zarr.Group | None = None,
 ) -> OMEZarrMetadata:
     """Build internal OME metadata from validated OME-Zarr metadata.
@@ -209,7 +216,7 @@ def build_ome_metadata(
         Path to the OME image group within the store.
     level : str
         Multiscale level.
-    ome_metadata : Image
+    ome_metadata : OMEImage
         OME image metadata.
     group : zarr.Group or None, default=None
         Image group holding the metadata, used to read scale or translation vectors
@@ -235,14 +242,17 @@ def build_ome_metadata(
         level=level,
         axes=[_model_to_dict(axis) for axis in ome_metadata.multiscales[0].axes],
         coordinate_transformations=transforms,
-        version=ome_metadata.version,
+        # (no top-level version in 0.4)
+        version=getattr(ome_metadata, "version", "0.4"),
     )
 
 
 # --- Supported metadata utilities
 
 
-def _raise_for_unsupported_ome_metadata(ome_metadata: OMEType, source: str) -> None:
+def _raise_for_unsupported_ome_metadata(
+    ome_metadata: AnyOMEMetadata, source: str
+) -> None:
     """Raise errors for unsupported OME metadata.
 
     Parameters
@@ -257,27 +267,27 @@ def _raise_for_unsupported_ome_metadata(ome_metadata: OMEType, source: str) -> N
     NotImplementedError
         If the OME metadata are not supported.
     """
-    version = str(getattr(ome_metadata, "version", ""))
-    if version.startswith("0.6"):
+    version = getattr(ome_metadata, "version", "0.4")  # (no top-level version in 0.4)
+    if version not in ("0.4", "0.5"):
         raise NotImplementedError(
             f"OME-Zarr {version} metadata is not supported yet: '{source}'."
         )
-    if isinstance(ome_metadata, Plate):
+    if isinstance(ome_metadata, (v05.Plate, v04.Plate)):
         raise NotImplementedError(
             f"OME-Zarr plate/HCS hierarchies are not supported yet: '{source}'."
         )
-    if isinstance(ome_metadata, LabelImage):
+    if isinstance(ome_metadata, (v05.LabelImage, v04.LabelImage)):
         raise NotImplementedError(
             f"OME-Zarr label hierarchies are not supported yet: '{source}'."
         )
 
     # guard against a node pointing at an "OME" group containing series
-    if isinstance(ome_metadata, Series):
+    if isinstance(ome_metadata, (v05.Series, v04.Series)):
         raise NotImplementedError(
             "Series metadata cannot be directly used for loading images."
         )
 
-    if isinstance(ome_metadata, Image):
+    if isinstance(ome_metadata, OMEImage):
         if len(ome_metadata.multiscales) > 1:
             raise NotImplementedError(
                 f"Multiple multiscale pyramids within one image are not supported, got "
@@ -288,7 +298,7 @@ def _raise_for_unsupported_ome_metadata(ome_metadata: OMEType, source: str) -> N
 # --- OME-NGFF metadata operations
 
 
-def _get_ome_metadata(group: zarr.Group) -> OMEType | None:
+def _get_ome_metadata(group: zarr.Group) -> AnyOMEMetadata | None:
     """Return validated OME metadata for a group.
 
     Parameters
@@ -298,17 +308,12 @@ def _get_ome_metadata(group: zarr.Group) -> OMEType | None:
 
     Returns
     -------
-    OMEType
+    AnyOMEMetadata or None
         OME metadata if present.
     """
-    attributes = group.attrs.asdict()
-    ome_metadata = attributes.get("ome")
-    if not isinstance(ome_metadata, dict):
-        return None
-
-    try:
-        ome_class = validate_ome_object(ome_metadata)
-    except ValidationError as error:
+    try:  # (yaozarrs reads OME-Zarr 0.4 metadata, outside `ome`, too)
+        return open_group(group).ome_metadata()
+    except ValueError as error:
         warnings.warn(
             "Malformed OME-NGFF metadata detected in "
             f"'{group.store_path}/{group.path}'. Falling back to generic Zarr loading. "
@@ -317,18 +322,13 @@ def _get_ome_metadata(group: zarr.Group) -> OMEType | None:
         )
         return None
 
-    return ome_class
 
-
-def _resolve_dataset(
-    ome_metadata: Image,
-    level: str,
-) -> tuple[str, Dataset]:
+def _resolve_dataset(ome_metadata: OMEImage, level: str) -> tuple[str, OMEDataset]:
     """Resolve a multiscale level to a dataset path.
 
     Parameters
     ----------
-    ome_metadata : yaozarrs.Image
+    ome_metadata : OMEImage
         OME image metadata.
     level : str
         Requested multiscale level.
@@ -337,7 +337,7 @@ def _resolve_dataset(
     -------
     str
         Dataset path (level).
-    yaozarrs.Dataset
+    OMEDataset
         Dataset metadata.
     """
     multiscales = ome_metadata.multiscales
@@ -438,7 +438,7 @@ def resolve_ome_zarr_nodes(
     _raise_for_unsupported_ome_metadata(ome_metadata, group_node.source)
 
     # single multiscale Image
-    if isinstance(ome_metadata, Image):
+    if isinstance(ome_metadata, OMEImage):
         dataset_path, _ = _resolve_dataset(ome_metadata, level)
         image_group_path = group_node.path
         resolved_path = (
@@ -462,7 +462,7 @@ def resolve_ome_zarr_nodes(
             )
         ]
     # collection of images
-    elif isinstance(ome_metadata, Bf2Raw):
+    elif isinstance(ome_metadata, OMEBf2Raw):
         resolved_nodes: list[ResolvedOMEZarrNode] = []
         # the images of the collection, in the order the bioformats2raw spec finds them
         collection_path = file_uri_to_path(group_node.store_uri) / group_node.path

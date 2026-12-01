@@ -4,7 +4,7 @@ from contextlib import nullcontext as does_not_raise
 import numpy as np
 import pytest
 import zarr
-from yaozarrs import DimSpec, v05, v06
+from yaozarrs import DimSpec, v04, v05, v06
 
 from careamics.dataset.image_stack.zarr_access import ZarrNode, path_to_file_uri
 from careamics.dataset.image_stack.zarr_access.ome_utils import (
@@ -292,6 +292,64 @@ def test_vectors_at_path_are_inlined(single_image_ome_zarr_path, tmp_path):
         {"type": "scale", "scale": s},
         {"type": "translation", "translation": t},
     ]
+
+
+def _write_v04_image(group: zarr.Group) -> None:
+    """Write a two-level OME-Zarr 0.4 image (Zarr v2) in `group`."""
+    scales = (0.5, 1.0)
+    for level in range(len(scales)):
+        size = 16 // 2**level
+        group.create_array(str(level), data=np.zeros((size, size), dtype=np.uint16))
+    image = v04.Image(
+        multiscales=[
+            v04.Multiscale(
+                version="0.4",
+                axes=[
+                    v04.SpaceAxis(name="y", unit="micrometer"),
+                    v04.SpaceAxis(name="x", unit="micrometer"),
+                ],
+                datasets=[
+                    v04.Dataset(
+                        path=str(level),
+                        coordinateTransformations=[
+                            v04.ScaleTransformation(scale=[scale, scale])
+                        ],
+                    )
+                    for level, scale in enumerate(scales)
+                ],
+            )
+        ]
+    )
+    group.attrs.update(image.model_dump(mode="json"))
+
+
+def test_ome_zarr_04_image(tmp_path):
+    """OME-Zarr 0.4 images load the requested level with their metadata."""
+    path = tmp_path / "image.zarr"
+    _write_v04_image(zarr.open_group(path, mode="w", zarr_format=2))
+    node = ZarrNode(store_uri=path_to_file_uri(path), path="")
+
+    resolved = resolve_ome_zarr_nodes(node, level="1")
+
+    assert [r.node.path for r in resolved] == ["1"]
+    ome = resolved[0].additional_metadata["ome"]
+    assert ome["version"] == "0.4"
+    assert [axis["unit"] for axis in ome["axes"]] == ["micrometer", "micrometer"]
+    assert ome["coordinate_transformations"] == [{"type": "scale", "scale": [1.0, 1.0]}]
+
+
+def test_ome_zarr_04_collection(tmp_path):
+    """The images of an OME-Zarr 0.4 bioformats2raw collection are found."""
+    path = tmp_path / "collection.zarr"
+    root = zarr.open_group(path, mode="w", zarr_format=2)
+    root.attrs["bioformats2raw.layout"] = 3
+    for name in ("0", "1"):
+        _write_v04_image(root.create_group(name))
+    node = ZarrNode(store_uri=path_to_file_uri(path), path="")
+
+    resolved = resolve_ome_zarr_nodes(node)
+
+    assert [r.node.path for r in resolved] == ["0/0", "1/0"]
 
 
 def test_ome_zarr_06_not_supported(tmp_path):
