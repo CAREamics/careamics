@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import tifffile
+import zarr
 
 from careamics.config.support import SupportedData
 from careamics.lightning.data.data_module_utils import (
@@ -120,6 +121,37 @@ def test_list_multiple_files_custom(tmp_path: Path):
     files = list_files(tmp_path, SupportedData.CUSTOM, "*.npy")
     assert len(files) == 3
     assert set(files) == {path1, path2, path4}
+
+
+@pytest.mark.parametrize("zarr_format", [3, 2])
+@pytest.mark.parametrize("store_name", ["store.zarr", "store", "store.ome"])
+def test_list_zarr_store_by_metadata(tmp_path: Path, store_name: str, zarr_format: int):
+    """Test that a zarr store is listed as a single file whatever its name."""
+    path = tmp_path / store_name
+    zarr.create_group(path, zarr_format=zarr_format)
+
+    files = list_files(path, SupportedData.ZARR)
+    assert files == [path]
+
+
+def test_list_zarr_store_is_not_searched_recursively(tmp_path: Path):
+    """Test that the content of a zarr store without `.zarr` suffix is not listed."""
+    path = tmp_path / "store"
+    root = zarr.create_group(path)
+    root.create_group("nested.zarr")
+
+    assert list_files(path, SupportedData.ZARR) == [path]
+
+
+@pytest.mark.parametrize("name", ["empty", "empty.zarr"])
+def test_list_directory_without_zarr_metadata(tmp_path: Path, name: str):
+    """Test that a directory without zarr metadata is not listed as a zarr store."""
+    path = tmp_path / name
+    path.mkdir()
+    (path / "image.tif").touch()
+
+    with pytest.raises(ValueError, match="empty or files with extension"):
+        list_files(path, SupportedData.ZARR)
 
 
 def test_validate_source_target_files(tmp_path: Path):
