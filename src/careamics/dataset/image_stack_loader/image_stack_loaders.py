@@ -17,7 +17,13 @@ from ..image_stack import (
     ZarrImageStack,
 )
 from ..image_stack.czi_image_stack import CziImageStack
-from .zarr_utils import collect_arrays, decipher_zarr_uri, is_ome_zarr, is_valid_uri
+from .zarr_utils import (
+    collect_arrays,
+    decipher_zarr_uri,
+    is_ome_zarr,
+    is_valid_uri,
+    is_zarr_store,
+)
 
 if TYPE_CHECKING:
     from careamics.image_io.read import ReadFunc
@@ -129,8 +135,10 @@ def load_zarrs(
 ) -> list[ZarrImageStack]:
     """Create a list of ZarrImageStack from a sequence of zarr file paths or URIs.
 
-    File paths must point to a zarr store (ending with .zarr) and URIs must be in the
-    format "file://path/to/zarr_store.zarr/group/path/array_name".
+    File paths must point to a zarr store, i.e. a directory containing zarr metadata
+    (`zarr.json`, `.zgroup` or `.zarray`), whatever its name. URIs must be in the
+    format "file://path/to/zarr_store/group/path/array_name", where the zarr store is
+    the topmost directory containing zarr metadata.
 
     If the zarr file is an OME-Zarr, the specified multiscale level will be used. Note
     that OME-Zarrs are only supported when providing a path to the zarr store, not when
@@ -155,7 +163,9 @@ def load_zarrs(
         data_str = str(data_source)
 
         # either a path to a zarr file or a uri "file://path/to/zarr/array_path"
-        if data_str.endswith(".zarr"):
+        if is_zarr_store(data_str) or (
+            is_valid_uri(data_str) and data_str.endswith(".zarr")
+        ):
             zarr_group = zarr.open_group(data_str, mode="r")
 
             # test if ome-zarr (minimum assumption of multiscales)
@@ -186,7 +196,7 @@ def load_zarrs(
             store_path, parent_path, name = decipher_zarr_uri(data_str)
 
             zarr_group = zarr.open_group(store_path, path=parent_path, mode="r")
-            content = zarr_group[name]
+            content = zarr_group[name] if name else zarr_group
 
             # assert if group or array
             if isinstance(content, zarr.Group):
@@ -217,7 +227,8 @@ def load_zarrs(
 
         else:
             raise ValueError(
-                f"Source '{data_source}' is neither a zarr file nor a file URI."
+                f"Source '{data_source}' is neither a zarr store (a directory "
+                f"containing zarr metadata) nor a file URI."
             )
 
     return image_stacks

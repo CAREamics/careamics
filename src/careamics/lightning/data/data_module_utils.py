@@ -12,7 +12,10 @@ from typing_extensions import TypeIs
 
 from careamics.config.support import SupportedData as SD
 from careamics.dataset.factory import ImageStackLoading, ReadFuncLoading
-from careamics.dataset.image_stack_loader.zarr_utils import is_valid_uri
+from careamics.dataset.image_stack_loader.zarr_utils import (
+    is_valid_uri,
+    is_zarr_store,
+)
 
 ArrayInput = NDArray[Any] | Sequence[NDArray[Any]]
 PathInput = str | Path | Sequence[str | Path]
@@ -152,6 +155,10 @@ def list_files(
     If `data_path` is a file, its name is validated against the `data_type` using
     `fnmatch`, and the method returns `data_path` itself.
 
+    If `data_path` is a zarr store (a directory containing zarr metadata), it is not
+    searched and the method returns `data_path` itself. For the `zarr` data type, the
+    name of the store is not validated.
+
     By default, if `data_type` is equal to `custom`, all files will be listed. To
     further filter the files, use `extension_filter`.
 
@@ -194,13 +201,17 @@ def list_files(
     if data_type == SD.CUSTOM and extension_filter != "":
         extension = extension_filter
 
+    # zarr stores are directories, identified by their zarr metadata
+    is_zarr_dir = data_path.is_dir() and is_zarr_store(data_path)
+
     # search recurively
-    if data_path.is_dir() and data_path.suffix != ".zarr":
+    if data_path.is_dir() and not is_zarr_dir:
         # search recursively the path for files with the extension
         files = sorted(data_path.rglob(extension))
     else:
-        # raise error if it has the wrong extension
-        if not fnmatch(str(data_path.absolute()), extension):
+        # raise error if it has the wrong extension (zarr stores can have any name)
+        is_zarr_data = is_zarr_dir and data_type == SD.ZARR
+        if not is_zarr_data and not fnmatch(str(data_path.absolute()), extension):
             raise ValueError(
                 f"File {data_path} does not match the requested extension "
                 f'"{extension}".'
