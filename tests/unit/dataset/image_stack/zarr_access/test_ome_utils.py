@@ -8,7 +8,6 @@ from yaozarrs import DimSpec, v05, v06
 
 from careamics.dataset.image_stack.zarr_access import ZarrNode, path_to_file_uri
 from careamics.dataset.image_stack.zarr_access.ome_utils import (
-    _get_collection_image_paths,
     _get_ome_metadata,
     _raise_for_unsupported_ome_metadata,
     _resolve_dataset,
@@ -16,6 +15,7 @@ from careamics.dataset.image_stack.zarr_access.ome_utils import (
     get_ome_array_metadata,
     resolve_ome_zarr_nodes,
 )
+from tests.conftest import create_image_collection_ome_zarr
 
 # --- Test utilities
 
@@ -238,18 +238,6 @@ def test_resolve_dataset_accepts_named_scale():
     assert found_level == "full-resolution"
 
 
-class TestCollectionImagePaths:
-    def test_get_collection_image_paths_missing(self, single_image_ome_zarr_path):
-        group = zarr.open(single_image_ome_zarr_path)
-        with pytest.raises(ValueError, match="is missing"):
-            _ = _get_collection_image_paths(group)
-
-    def test_get_collection_image_paths(self, image_collection_ome_zarr_path):
-        group = zarr.open(image_collection_ome_zarr_path)
-        series = _get_collection_image_paths(group)
-        assert set(series) == {"img_0", "img_1"}
-
-
 class TestResolveOMEZarrNodes:
     def test_single_image(self, single_image_ome_zarr_path):
         zarr_node = ZarrNode(
@@ -262,6 +250,20 @@ class TestResolveOMEZarrNodes:
             store_uri=path_to_file_uri(image_collection_ome_zarr_path), path=""
         )
         assert len(resolve_ome_zarr_nodes(zarr_node)) == 2
+
+    def test_collection_without_images(self, tmp_path):
+        """Without an `OME/series` list, a collection MUST have an image group `0`."""
+        # not using image_collection_ome_zarr_path here since it's session scoped
+        # and we need to break it...
+        image = np.zeros((16, 16), dtype=np.float32)
+        path = create_image_collection_ome_zarr(
+            tmp_path / "collection.zarr", {"img_0": image, "img_1": image}
+        )
+        shutil.rmtree(path / "OME")
+        zarr_node = ZarrNode(store_uri=path_to_file_uri(path), path="")
+
+        with pytest.raises(ValueError, match="has no images"):
+            resolve_ome_zarr_nodes(zarr_node)
 
 
 def test_vectors_at_path_are_inlined(single_image_ome_zarr_path, tmp_path):
