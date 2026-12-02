@@ -10,8 +10,8 @@ from careamics.dataset.image_region_data import ImageRegionData
 from careamics.dataset.image_stack.zarr_access import (
     DefaultZarrAccess,
     ZarrAccess,
+    ZarrArrayNode,
     ZarrArraySpec,
-    ZarrNode,
 )
 from careamics.dataset.patching import TileSpecs
 from careamics.utils.reshape_array import RestoredAxesTransform
@@ -276,10 +276,9 @@ class ZarrTileWriteStrategy:
         # create output node
         output_node = get_zarr_destination(region, dirpath)
         if handler.has_both_ST:
-            output_node = ZarrNode(
+            output_node = ZarrArrayNode(
                 store_uri=output_node.store_uri,
                 path=f"{handler.collection_sample_idx}/0",
-                node_type="array",
             )
 
         # create array

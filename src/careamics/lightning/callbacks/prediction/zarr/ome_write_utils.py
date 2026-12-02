@@ -10,7 +10,10 @@ from yaozarrs import v05
 from careamics.dataset.image_stack.zarr_access.ome_utils import (
     default_ome_axes_metadata,
 )
-from careamics.dataset.image_stack.zarr_access.zarr_access import ZarrNode
+from careamics.dataset.image_stack.zarr_access.zarr_access import (
+    ZarrArrayNode,
+    ZarrNode,
+)
 from careamics.dataset.image_stack.zarr_access.zarr_access_utils import file_uri_to_path
 
 
@@ -18,7 +21,7 @@ def resolve_ome_output_node(
     source_node: ZarrNode,
     output_store_uri: str,
     source_ome: dict[str, Any] | None,
-) -> ZarrNode:
+) -> ZarrArrayNode:
     """Resolve the output array node for a Zarr source.
 
     Parameters
@@ -32,7 +35,7 @@ def resolve_ome_output_node(
 
     Returns
     -------
-    ZarrNode
+    ZarrArrayNode
         Output array node.
     """
     if source_ome is not None:
@@ -46,11 +49,7 @@ def resolve_ome_output_node(
     else:
         path = f"{source_node.path}/0"
 
-    return ZarrNode(
-        store_uri=output_store_uri,
-        path=path,
-        node_type="array",
-    )
+    return ZarrArrayNode(store_uri=output_store_uri, path=path)
 
 
 def get_ome_dimension_names(
@@ -218,7 +217,7 @@ def _build_collection_metadata(
 
 
 def ensure_ome_store_structure(
-    array_node: ZarrNode,
+    array_node: ZarrArrayNode,
     axes: str,
     source_ome: dict[str, Any] | None,
     image_group_paths: list[str],
@@ -227,7 +226,7 @@ def ensure_ome_store_structure(
 
     Parameters
     ----------
-    array_node : ZarrNode
+    array_node : ZarrArrayNode
         Output array node. Its parent path is the OME image-group path and its
         basename is the multiscale array name.
     axes : str

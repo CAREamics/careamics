@@ -12,7 +12,7 @@ from .image_utils.image_stack_utils import pad_patch
 from .zarr_access import (
     DefaultZarrAccess,
     ZarrAccess,
-    ZarrNode,
+    ZarrArrayNode,
     build_default_ome_metadata,
     resolve_node_type,
 )
@@ -24,7 +24,7 @@ class ZarrImageStack:
 
     Parameters
     ----------
-    node : ZarrNode
+    node : ZarrArrayNode
         Zarr node pointing to an array.
     axes : str
         Axis order (e.g. STCZYX).
@@ -36,7 +36,7 @@ class ZarrImageStack:
 
     def __init__(
         self,
-        node: ZarrNode,
+        node: ZarrArrayNode,
         axes: str,
         access: ZarrAccess | None = None,
         additional_metadata: dict[str, Any] | None = None,
@@ -45,7 +45,7 @@ class ZarrImageStack:
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Zarr node pointing to an array.
         axes : str
             Axis order (e.g. STCZYX).
@@ -60,7 +60,9 @@ class ZarrImageStack:
             {} if additional_metadata is None else dict(additional_metadata)
         )
 
-        if resolve_node_type(node).node_type != "array":
+        # belt and suspenders check that the node points to an array
+        # (because technically, nothing prevents creating a ZarrArrayNode for a group)
+        if not isinstance(resolve_node_type(node), ZarrArrayNode):
             raise TypeError(
                 f"Node '{node.source}' must point to a zarr array, not a group."
             )

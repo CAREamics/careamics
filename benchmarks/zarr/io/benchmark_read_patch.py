@@ -24,7 +24,7 @@ from _benchmark_utils import (
 )
 
 from careamics.dataset.image_stack import ZarrImageStack
-from careamics.dataset.image_stack.zarr_access import ZarrNode
+from careamics.dataset.image_stack.zarr_access import ZarrArrayNode
 from careamics.dataset.patch_constructor import BasicPatchConstr
 from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.dataset.patching import PatchSpecs, RandomPatching
@@ -118,7 +118,7 @@ def create_input_store(
     data: np.ndarray,
     chunks: tuple[int, ...],
     shards: tuple[int, ...] | None,
-) -> ZarrNode:
+) -> ZarrArrayNode:
     """Create a benchmark input array.
 
     Parameters
@@ -134,7 +134,7 @@ def create_input_store(
 
     Returns
     -------
-    ZarrNode
+    ZarrArrayNode
         Root array node.
     """
     zarr.create_array(
@@ -145,11 +145,11 @@ def create_input_store(
         zarr_format=3,
         overwrite=True,
     )
-    return ZarrNode(store_uri=store_path.as_uri(), node_type="array")
+    return ZarrArrayNode(store_uri=store_path.as_uri())
 
 
 def prepare_patch_constructor(
-    node: ZarrNode,
+    node: ZarrArrayNode,
     axes: str,
     access_name: str,
     patch_size: tuple[int, ...],
@@ -159,7 +159,7 @@ def prepare_patch_constructor(
 
     Parameters
     ----------
-    node : ZarrNode
+    node : ZarrArrayNode
         Input array node.
     axes : str
         Input array axes.

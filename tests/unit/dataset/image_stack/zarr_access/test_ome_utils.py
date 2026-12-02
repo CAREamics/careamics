@@ -6,7 +6,11 @@ import pytest
 import zarr
 from yaozarrs import DimSpec, v04, v05, v06
 
-from careamics.dataset.image_stack.zarr_access import ZarrNode, path_to_file_uri
+from careamics.dataset.image_stack.zarr_access import (
+    ZarrArrayNode,
+    ZarrGroupNode,
+    path_to_file_uri,
+)
 from careamics.dataset.image_stack.zarr_access.ome_utils import (
     _get_ome_metadata,
     _raise_for_unsupported_ome_metadata,
@@ -240,13 +244,13 @@ def test_resolve_dataset_accepts_named_scale():
 
 class TestResolveOMEZarrNodes:
     def test_single_image(self, single_image_ome_zarr_path):
-        zarr_node = ZarrNode(
+        zarr_node = ZarrGroupNode(
             store_uri=path_to_file_uri(single_image_ome_zarr_path), path=""
         )
         assert len(resolve_ome_zarr_nodes(zarr_node)) == 1
 
     def test_collection_image(self, image_collection_ome_zarr_path):
-        zarr_node = ZarrNode(
+        zarr_node = ZarrGroupNode(
             store_uri=path_to_file_uri(image_collection_ome_zarr_path), path=""
         )
         assert len(resolve_ome_zarr_nodes(zarr_node)) == 2
@@ -260,10 +264,25 @@ class TestResolveOMEZarrNodes:
             tmp_path / "collection.zarr", {"img_0": image, "img_1": image}
         )
         shutil.rmtree(path / "OME")
-        zarr_node = ZarrNode(store_uri=path_to_file_uri(path), path="")
+        zarr_node = ZarrGroupNode(store_uri=path_to_file_uri(path), path="")
 
         with pytest.raises(ValueError, match="has no images"):
             resolve_ome_zarr_nodes(zarr_node)
+
+    @pytest.mark.parametrize("replace_with_group", [True, False])
+    def test_level_not_an_array(
+        self, single_image_ome_zarr_path, tmp_path, replace_with_group
+    ):
+        """A level listed in the metadata must be an array in the store."""
+        path = shutil.copytree(single_image_ome_zarr_path, tmp_path / "image.zarr")
+        group = zarr.open_group(path, mode="a")
+        del group["0"]
+        if replace_with_group:
+            group.create_group("0")
+        zarr_node = ZarrGroupNode(store_uri=path_to_file_uri(path), path="")
+
+        with pytest.raises(ValueError, match=r"level '0' .* is not an array"):
+            resolve_ome_zarr_nodes(zarr_node, level="0")
 
 
 def test_vectors_at_path_are_inlined(single_image_ome_zarr_path, tmp_path):
@@ -283,7 +302,7 @@ def test_vectors_at_path_are_inlined(single_image_ome_zarr_path, tmp_path):
         v05.TranslationTransformation(path="t"),
     ]
     group.attrs["ome"] = image.model_dump(mode="json")
-    node = ZarrNode(store_uri=path_to_file_uri(path), path="")
+    node = ZarrGroupNode(store_uri=path_to_file_uri(path), path="")
 
     resolved = resolve_ome_zarr_nodes(node)
 
@@ -327,7 +346,7 @@ def test_ome_zarr_04_image(tmp_path):
     """OME-Zarr 0.4 images load the requested level with their metadata."""
     path = tmp_path / "image.zarr"
     _write_v04_image(zarr.open_group(path, mode="w", zarr_format=2))
-    node = ZarrNode(store_uri=path_to_file_uri(path), path="")
+    node = ZarrGroupNode(store_uri=path_to_file_uri(path), path="")
 
     resolved = resolve_ome_zarr_nodes(node, level="1")
 
@@ -345,7 +364,7 @@ def test_ome_zarr_04_collection(tmp_path):
     root.attrs["bioformats2raw.layout"] = 3
     for name in ("0", "1"):
         _write_v04_image(root.create_group(name))
-    node = ZarrNode(store_uri=path_to_file_uri(path), path="")
+    node = ZarrGroupNode(store_uri=path_to_file_uri(path), path="")
 
     resolved = resolve_ome_zarr_nodes(node)
 
@@ -359,7 +378,7 @@ def test_ome_zarr_06_not_supported(tmp_path):
     group = zarr.open_group(tmp_path / "image.zarr", mode="w")
     group.create_array("0", data=np.zeros((16, 16), dtype=np.float32))
     group.attrs["ome"] = image.model_dump(mode="json")
-    node = ZarrNode(store_uri=path_to_file_uri(tmp_path / "image.zarr"), path="")
+    node = ZarrGroupNode(store_uri=path_to_file_uri(tmp_path / "image.zarr"), path="")
 
     with pytest.raises(NotImplementedError, match=r"OME-Zarr 0\.6"):
         resolve_ome_zarr_nodes(node)
@@ -367,7 +386,7 @@ def test_ome_zarr_06_not_supported(tmp_path):
 
 class TestGetOMEArrayMetadata:
     def test_single_image(self, single_image_ome_zarr_path):
-        zarr_node = ZarrNode(
+        zarr_node = ZarrArrayNode(
             store_uri=path_to_file_uri(single_image_ome_zarr_path), path="1"
         )
         resolved_dict = get_ome_array_metadata(zarr_node)
@@ -377,7 +396,7 @@ class TestGetOMEArrayMetadata:
         assert resolved_dict["ome"]["level"] == "1"
 
     def test_collection_image(self, image_collection_ome_zarr_path):
-        zarr_node = ZarrNode(
+        zarr_node = ZarrArrayNode(
             store_uri=path_to_file_uri(image_collection_ome_zarr_path), path="img_0/1"
         )
         resolved_dict = get_ome_array_metadata(zarr_node)

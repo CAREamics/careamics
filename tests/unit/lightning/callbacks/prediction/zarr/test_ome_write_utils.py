@@ -5,7 +5,7 @@ import zarr
 from yaozarrs import validate_zarr_store
 
 from careamics.dataset.image_stack.zarr_access import (
-    ZarrNode,
+    ZarrArrayNode,
     path_to_file_uri,
 )
 from careamics.lightning.callbacks.prediction.zarr.ome_write_utils import (
@@ -20,7 +20,7 @@ from careamics.lightning.callbacks.prediction.zarr.ome_write_utils import (
 
 
 def _create_ome_array(
-    node: ZarrNode,
+    node: ZarrArrayNode,
     shape: tuple[int, ...],
     chunks: tuple[int, ...],
     shards: tuple[int, ...] | None,
@@ -31,7 +31,7 @@ def _create_ome_array(
 
     Parameters
     ----------
-    node : ZarrNode
+    node : ZarrArrayNode
         Output array node. Its parent path is the OME image-group path and its
         basename is the array name.
     shape : tuple[int, ...]
@@ -101,42 +101,28 @@ def _source_ome_metadata(
 class TestResolveOMEOutputNode:
 
     def test_plain_root_array(self, tmp_path):
-        source_node = ZarrNode(
-            store_uri=path_to_file_uri(tmp_path / "source.zarr"),
-            path="",
-            node_type="array",
+        source_node = ZarrArrayNode(
+            store_uri=path_to_file_uri(tmp_path / "source.zarr"), path=""
         )
         output_store_uri = path_to_file_uri(tmp_path / "prediction.zarr")
 
         node = resolve_ome_output_node(source_node, output_store_uri, None)
 
-        assert node == ZarrNode(
-            store_uri=output_store_uri,
-            path="0",
-            node_type="array",
-        )
+        assert node == ZarrArrayNode(store_uri=output_store_uri, path="0")
 
     def test_plain_nested_array(self, tmp_path):
-        source_node = ZarrNode(
-            store_uri=path_to_file_uri(tmp_path / "source.zarr"),
-            path="sample",
-            node_type="array",
+        source_node = ZarrArrayNode(
+            store_uri=path_to_file_uri(tmp_path / "source.zarr"), path="sample"
         )
         output_store_uri = path_to_file_uri(tmp_path / "prediction.zarr")
 
         node = resolve_ome_output_node(source_node, output_store_uri, None)
 
-        assert node == ZarrNode(
-            store_uri=output_store_uri,
-            path="sample/0",
-            node_type="array",
-        )
+        assert node == ZarrArrayNode(store_uri=output_store_uri, path="sample/0")
 
     def test_source_single_image_ome(self, tmp_path):
-        source_node = ZarrNode(
-            store_uri=path_to_file_uri(tmp_path / "source.zarr"),
-            path="1",
-            node_type="array",
+        source_node = ZarrArrayNode(
+            store_uri=path_to_file_uri(tmp_path / "source.zarr"), path="1"
         )
         output_store_uri = path_to_file_uri(tmp_path / "prediction.zarr")
 
@@ -146,17 +132,11 @@ class TestResolveOMEOutputNode:
             _source_ome_metadata(level="1"),
         )
 
-        assert node == ZarrNode(
-            store_uri=output_store_uri,
-            path="1",
-            node_type="array",
-        )
+        assert node == ZarrArrayNode(store_uri=output_store_uri, path="1")
 
     def test_source_collection_ome(self, tmp_path):
-        source_node = ZarrNode(
-            store_uri=path_to_file_uri(tmp_path / "source.zarr"),
-            path="img_0/1",
-            node_type="array",
+        source_node = ZarrArrayNode(
+            store_uri=path_to_file_uri(tmp_path / "source.zarr"), path="img_0/1"
         )
         output_store_uri = path_to_file_uri(tmp_path / "prediction.zarr")
 
@@ -166,11 +146,7 @@ class TestResolveOMEOutputNode:
             _source_ome_metadata(image_group_path="img_0", level="1"),
         )
 
-        assert node == ZarrNode(
-            store_uri=output_store_uri,
-            path="img_0/1",
-            node_type="array",
-        )
+        assert node == ZarrArrayNode(store_uri=output_store_uri, path="img_0/1")
 
 
 class TestDimensionNames:
@@ -201,11 +177,7 @@ class TestOMEStoreWriting:
 
     def test_single_image_store_validates(self, tmp_path):
         store_path = tmp_path / "prediction.zarr"
-        node = ZarrNode(
-            store_uri=path_to_file_uri(store_path),
-            path="0",
-            node_type="array",
-        )
+        node = ZarrArrayNode(store_uri=path_to_file_uri(store_path), path="0")
 
         ensure_ome_store_structure(
             array_node=node,
@@ -230,11 +202,7 @@ class TestOMEStoreWriting:
         store_uri = path_to_file_uri(store_path)
 
         for image_group_path in ("img_0", "img_1"):
-            node = ZarrNode(
-                store_uri=store_uri,
-                path=f"{image_group_path}/0",
-                node_type="array",
-            )
+            node = ZarrArrayNode(store_uri=store_uri, path=f"{image_group_path}/0")
             ensure_ome_store_structure(
                 array_node=node,
                 axes="YX",

@@ -7,7 +7,11 @@ import zarr
 from numpy.typing import NDArray
 
 from careamics.dataset.image_stack import ZarrImageStack
-from careamics.dataset.image_stack.zarr_access import ZarrNode, to_zarr_node
+from careamics.dataset.image_stack.zarr_access import (
+    ZarrArrayNode,
+    resolve_node_type,
+    to_zarr_node,
+)
 from careamics.utils.reshape_array import channel_slice, reshape_array
 
 # TODO test _reshaped_data_shape
@@ -39,11 +43,7 @@ def create_zarr(
 def create_zarr_image_stack(
     file_path: Path, data_path: str, axes: str
 ) -> ZarrImageStack:
-    node = ZarrNode(
-        store_uri=file_path.resolve().as_uri(),
-        path=data_path,
-        node_type="array",
-    )
+    node = ZarrArrayNode(store_uri=file_path.resolve().as_uri(), path=data_path)
     return ZarrImageStack(node=node, axes=axes)
 
 
@@ -209,7 +209,9 @@ def test_root_array_source(tmp_path: Path):
     root_array = zarr.open_array(file_path, mode="w", shape=(8, 8), dtype=np.uint16)
     root_array[...] = np.arange(64, dtype=np.uint16).reshape((8, 8))
 
-    image_stack = ZarrImageStack(node=to_zarr_node(file_path), axes="YX")
+    node = resolve_node_type(to_zarr_node(file_path))
+    assert isinstance(node, ZarrArrayNode)
+    image_stack = ZarrImageStack(node=node, axes="YX")
 
     assert image_stack.source == file_path.resolve().as_uri()
     np.testing.assert_array_equal(

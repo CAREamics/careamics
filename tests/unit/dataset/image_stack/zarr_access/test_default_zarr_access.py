@@ -8,6 +8,7 @@ from zarrs import ZarrsCodecPipeline
 
 from careamics.dataset.image_stack.zarr_access import (
     DefaultZarrAccess,
+    ZarrArrayNode,
 )
 from careamics.dataset.image_stack.zarr_access.default_zarr_access import (
     _normalize_zarrs_patch_index,
@@ -114,6 +115,7 @@ def test_zarrs_config_is_scoped():
 def test_require_array(zarr_nodes, node_key, expected):
     key, _ = node_key
     access = DefaultZarrAccess()
-    node = zarr_nodes[key]
+    # an array node whose path may actually point to a group in the store
+    node = ZarrArrayNode(store_uri=zarr_nodes[key].store_uri, path=zarr_nodes[key].path)
     with expected:
         access._require_array(node)

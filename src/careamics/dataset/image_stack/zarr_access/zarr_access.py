@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from numpy.typing import DTypeLike, NDArray
 
 
 @dataclass(frozen=True)
 class ZarrNode:
-    """Reference to a Zarr node.
+    """Reference to a Zarr node that may be either an array or a group.
+
+    Subclasses `ZarrArrayNode` and `ZarrGroupNode` state which kind of node is
+    expected; `resolve_node_type` determines it from the store.
 
     Attributes
     ----------
@@ -19,13 +22,10 @@ class ZarrNode:
         URI of the backing Zarr store.
     path : str, default=""
         Path to the node within the store.
-    node_type : {"array", "group"} or None, default=None
-        Optional expected node type.
     """
 
     store_uri: str
     path: str = ""
-    node_type: Literal["array", "group"] | None = None
 
     @property
     def parent_path(self) -> str:
@@ -68,6 +68,16 @@ class ZarrNode:
 
 
 @dataclass(frozen=True)
+class ZarrArrayNode(ZarrNode):
+    """Reference to a Zarr array, existing or to be created."""
+
+
+@dataclass(frozen=True)
+class ZarrGroupNode(ZarrNode):
+    """Reference to a Zarr group."""
+
+
+@dataclass(frozen=True)
 class ZarrArraySpec:
     """Specification for creating a Zarr array.
 
@@ -95,12 +105,12 @@ class ZarrArraySpec:
 class ZarrAccess(Protocol):
     """Protocol for backend-specific Zarr operations."""
 
-    def get_array_shape(self, node: ZarrNode) -> tuple[int, ...]:
+    def get_array_shape(self, node: ZarrArrayNode) -> tuple[int, ...]:
         """Return an array shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -110,12 +120,12 @@ class ZarrAccess(Protocol):
         """
         ...
 
-    def get_array_dtype(self, node: ZarrNode) -> DTypeLike:
+    def get_array_dtype(self, node: ZarrArrayNode) -> DTypeLike:
         """Return an array dtype.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -125,12 +135,12 @@ class ZarrAccess(Protocol):
         """
         ...
 
-    def get_array_chunks(self, node: ZarrNode) -> Sequence[int]:
+    def get_array_chunks(self, node: ZarrArrayNode) -> Sequence[int]:
         """Return an array chunk shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -140,12 +150,12 @@ class ZarrAccess(Protocol):
         """
         ...
 
-    def get_array_shards(self, node: ZarrNode) -> Sequence[int] | None:
+    def get_array_shards(self, node: ZarrArrayNode) -> Sequence[int] | None:
         """Return an array shard shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -155,12 +165,12 @@ class ZarrAccess(Protocol):
         """
         ...
 
-    def read_array_patch(self, node: ZarrNode, patch_index: Any) -> NDArray[Any]:
+    def read_array_patch(self, node: ZarrArrayNode, patch_index: Any) -> NDArray[Any]:
         """Read a patch from an array node.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to read from.
         patch_index : Any
             Indexing object selecting the patch to read.
@@ -174,14 +184,14 @@ class ZarrAccess(Protocol):
 
     def create_array(
         self,
-        node: ZarrNode,
+        node: ZarrArrayNode,
         spec: ZarrArraySpec,
     ) -> None:
         """Create or open an output array.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Output array node.
         spec : ZarrArraySpec
             Output array specification. Parent groups must already exist.
@@ -190,13 +200,13 @@ class ZarrAccess(Protocol):
 
     # TODO not only used to write tile, review signature and name
     def write_array_tile(
-        self, node: ZarrNode, tile_index: Any, data: NDArray[Any]
+        self, node: ZarrArrayNode, tile_index: Any, data: NDArray[Any]
     ) -> None:
         """Write a tile to an array node.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to write to.
         tile_index : Any
             Indexing object selecting the tile destination.

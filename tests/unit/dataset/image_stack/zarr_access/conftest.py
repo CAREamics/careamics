@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import zarr
 
-from careamics.dataset.image_stack.zarr_access import ZarrNode
+from careamics.dataset.image_stack.zarr_access import ZarrArrayNode, ZarrGroupNode
 from tests.conftest import (
     create_image_collection_ome_zarr,
     create_single_image_ome_zarr,
@@ -60,30 +60,22 @@ def zarr_nodes(tmp_path_factory):
     zarr.open_array(root_array_store, mode="w", shape=(4, 4), chunks=(2, 2), dtype="f4")
 
     return {
-        "array": ZarrNode(
-            store_uri=group_store.as_uri(), path="array", node_type="array"
+        "array": ZarrArrayNode(store_uri=group_store.as_uri(), path="array"),
+        "group_1": ZarrGroupNode(store_uri=group_store.as_uri(), path="group_1"),
+        "array_1_0": ZarrArrayNode(
+            store_uri=group_store.as_uri(), path="group_1/array_1_0"
         ),
-        "group_1": ZarrNode(
-            store_uri=group_store.as_uri(), path="group_1", node_type="group"
+        "array_1_1": ZarrArrayNode(
+            store_uri=group_store.as_uri(), path="group_1/array_1_1"
         ),
-        "array_1_0": ZarrNode(
-            store_uri=group_store.as_uri(), path="group_1/array_1_0", node_type="array"
+        "array_1_2": ZarrArrayNode(
+            store_uri=group_store.as_uri(), path="group_1/array_1_2"
         ),
-        "array_1_1": ZarrNode(
-            store_uri=group_store.as_uri(), path="group_1/array_1_1", node_type="array"
+        "group_2": ZarrGroupNode(
+            store_uri=group_store.as_uri(), path="group_1/group_2"
         ),
-        "array_1_2": ZarrNode(
-            store_uri=group_store.as_uri(), path="group_1/array_1_2", node_type="array"
-        ),
-        "group_2": ZarrNode(
-            store_uri=group_store.as_uri(), path="group_1/group_2", node_type="group"
-        ),
-        "root_group": ZarrNode(
-            store_uri=group_store.as_uri(), path="", node_type="group"
-        ),
-        "root_array": ZarrNode(
-            store_uri=root_array_store.as_uri(), path="", node_type="array"
-        ),
+        "root_group": ZarrGroupNode(store_uri=group_store.as_uri(), path=""),
+        "root_array": ZarrArrayNode(store_uri=root_array_store.as_uri(), path=""),
     }
 
 
@@ -101,6 +93,6 @@ def odd_shape_zarr_node(tmp_path: Path):
     )
 
     return (
-        ZarrNode(store_uri=store_path.as_uri(), node_type="array"),
+        ZarrArrayNode(store_uri=store_path.as_uri()),
         data,
     )
