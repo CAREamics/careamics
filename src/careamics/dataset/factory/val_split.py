@@ -58,7 +58,17 @@ def create_tilt_axis_split(
     # loop over files
     for data_idx, data_shape in enumerate(stratified_patching.data_shapes):
         spatial_shape = tuple(data_shape[-3:])
-        cutoff = int(spatial_shape[axis_idx] * (1 - validation_fraction))
+
+        cutoff = int(spatial_shape[axis_idx] * (1 - validation_fraction)) - 1
+
+        # check if cutoff is too close to one of the edges, in which case
+        # take the minimum cutoff that fits a patch
+        # see `cryocare.internals.CryoCAREDataModule` original implementation
+        if (
+            spatial_shape[axis_idx] - cutoff < patch_size[axis_idx]
+            or cutoff < patch_size[axis_idx]
+        ):
+            cutoff = spatial_shape[axis_idx] - patch_size[axis_idx] - 1
 
         # loop over sample
         for sample_idx in range(data_shape[0]):
@@ -107,8 +117,8 @@ def create_tilt_axis_split(
         )
     if count_val_regions == 0:
         raise ValueError(
-            "The tilt-axis split leaves no validation patches. Increase the volume "
-            "size or validation fraction, or reduce the patch size."
+            "The tilt-axis split leaves no validation patches. Increase the validation "
+            "fraction, or reduce the patch size."
         )
 
     return stratified_patching, FixedPatching(validation_specs)

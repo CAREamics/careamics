@@ -65,7 +65,7 @@ def test_tilt_axis_split_does_not_cross_boundary(tilt_axis: str, axis_idx: int):
         tilt_axis=tilt_axis,
         validation_fraction=0.25,
     )
-    cutoff = int(data_shapes[0][2 + axis_idx] * 0.75)
+    cutoff = int(data_shapes[0][2 + axis_idx] * 0.75) - 1
 
     assert train_patching.n_patches > 0
     assert val_patching.n_patches > 0
@@ -80,18 +80,43 @@ def test_tilt_axis_split_does_not_cross_boundary(tilt_axis: str, axis_idx: int):
         assert spec["coords"][axis_idx] + patch_size[axis_idx] <= 64
 
 
-def test_tilt_axis_split_allows_one_patch_per_side():
-    """Allow a split where each side contains one full patch along the axis."""
-    patching_strategy = StratifiedPatching([(1, 1, 16, 16, 16)], (8, 8, 8), seed=42)
+def test_tilt_axis_split_adjusts_cutoff_for_small_validation_region():
+    """Adjust the cutoff when the requested validation slab is smaller than a patch."""
+    patching_strategy = StratifiedPatching([(1, 1, 24, 24, 24)], (8, 8, 8), seed=42)
 
     train_patching, val_patching = create_tilt_axis_split(
         patching_strategy,
         tilt_axis="Z",
-        validation_fraction=0.5,
+        validation_fraction=0.1,  # too small, volume smaller than patch size
     )
 
+    # check that the cutoff was adjusted
     assert train_patching.n_patches > 0
     assert val_patching.n_patches > 0
+
+
+def test_tilt_axis_split_raises_when_no_training_patch_remains():
+    """Raise when the fallback cutoff leaves no training patch."""
+    patching_strategy = StratifiedPatching([(1, 1, 16, 16, 16)], (8, 8, 8), seed=42)
+
+    with pytest.raises(ValueError, match="no training patches"):
+        create_tilt_axis_split(
+            patching_strategy,
+            tilt_axis="Z",
+            validation_fraction=0.5,
+        )
+
+
+def test_tilt_axis_split_raises_when_no_validation_patch_remains():
+    """Raise when the fallback cutoff leaves no validation patch on the grid."""
+    patching_strategy = StratifiedPatching([(1, 1, 18, 18, 18)], (8, 8, 8), seed=42)
+
+    with pytest.raises(ValueError, match="no validation patches"):
+        create_tilt_axis_split(
+            patching_strategy,
+            tilt_axis="Z",
+            validation_fraction=0.1,
+        )
 
 
 def test_create_tilt_axis_split_datasets():
