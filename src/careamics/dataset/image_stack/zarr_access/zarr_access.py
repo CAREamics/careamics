@@ -13,9 +13,6 @@ from numpy.typing import DTypeLike, NDArray
 class ZarrNode:
     """Reference to a Zarr node that may be either an array or a group.
 
-    Subclasses `ZarrArrayNode` and `ZarrGroupNode` state which kind of node is
-    expected; `resolve_node_type` determines it from the store.
-
     Attributes
     ----------
     store_uri : str
