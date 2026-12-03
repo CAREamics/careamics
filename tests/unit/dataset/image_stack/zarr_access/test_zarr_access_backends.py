@@ -7,8 +7,8 @@ import zarr
 from careamics.dataset.image_stack.zarr_access import (
     DefaultZarrAccess,
     TensorstoreZarrAccess,
+    ZarrArrayNode,
     ZarrArraySpec,
-    ZarrNode,
 )
 
 # --- Test utilities
@@ -134,7 +134,7 @@ class TestZarrAccess:
     def test_create_array_root_array(self, tmp_path, access_cls):
         access = access_cls()
         store_path = tmp_path / "root_output.zarr"
-        node = ZarrNode(store_uri=store_path.as_uri(), path="", node_type="array")
+        node = ZarrArrayNode(store_uri=store_path.as_uri(), path="")
 
         result = access.create_array(
             node=node,
@@ -159,11 +159,7 @@ class TestZarrAccess:
     def test_create_array_group_backed_array(self, tmp_path, access_cls):
         access = access_cls()
         store_path = tmp_path / "group_output.zarr"
-        node = ZarrNode(
-            store_uri=store_path.as_uri(),
-            path="predictions/array_0",
-            node_type="array",
-        )
+        node = ZarrArrayNode(store_uri=store_path.as_uri(), path="predictions/array_0")
         zarr.create_group(store_path).create_group("predictions")
 
         result = access.create_array(
@@ -189,11 +185,7 @@ class TestZarrAccess:
     def test_create_array_group_backed_unsharded_array(self, tmp_path, access_cls):
         access = access_cls()
         store_path = tmp_path / "group_output.zarr"
-        node = ZarrNode(
-            store_uri=store_path.as_uri(),
-            path="predictions/array_0",
-            node_type="array",
-        )
+        node = ZarrArrayNode(store_uri=store_path.as_uri(), path="predictions/array_0")
         zarr.create_group(store_path).create_group("predictions")
 
         result = access.create_array(
@@ -225,7 +217,7 @@ class TestZarrAccess:
             dtype=np.float32,
             chunks=(2, 2),
         )
-        node = ZarrNode(store_uri=store_path.as_uri(), path="", node_type="array")
+        node = ZarrArrayNode(store_uri=store_path.as_uri(), path="")
 
         result = access.create_array(
             node=node,
@@ -250,7 +242,7 @@ class TestZarrAccess:
             chunks=(4, 4),
             data=np.zeros((8, 8), dtype=np.float32),
         )
-        node = ZarrNode(store_uri=store_path.as_uri(), path="", node_type="array")
+        node = ZarrArrayNode(store_uri=store_path.as_uri(), path="")
         tile = np.ones((3, 2), dtype=np.float32)
 
         access.write_array_tile(node, np.s_[2:5, 4:6], tile)

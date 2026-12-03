@@ -3,6 +3,9 @@ import itertools
 import pytest
 
 from careamics.dataset.image_stack.zarr_access import (
+    ZarrArrayNode,
+    ZarrGroupNode,
+    ZarrNode,
     list_array_paths,
     resolve_node_type,
 )
@@ -19,10 +22,12 @@ class TestZarrHierarchyUtils:
 
     @pytest.mark.parametrize(
         "node_key, expected",
-        list(itertools.product(ARRAYS, ["array"]))
-        + list(itertools.product(GROUP_W_ARRAYS, ["group"])),
+        list(itertools.product(ARRAYS, [ZarrArrayNode]))
+        + list(itertools.product(GROUP_W_ARRAYS, [ZarrGroupNode])),
     )
     def test_resolve_node_type(self, zarr_nodes, node_key, expected):
         key, _ = node_key
+        node = zarr_nodes[key]
+        untyped = ZarrNode(store_uri=node.store_uri, path=node.path)
 
-        assert resolve_node_type(zarr_nodes[key]).node_type == expected
+        assert resolve_node_type(untyped) == expected(node.store_uri, node.path)

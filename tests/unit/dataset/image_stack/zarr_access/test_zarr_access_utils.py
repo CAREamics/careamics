@@ -5,6 +5,7 @@ from contextlib import nullcontext as does_not_raise
 import pytest
 
 from careamics.dataset.image_stack.zarr_access import (
+    ZarrNode,
     file_uri_to_path,
     is_valid_uri,
     path_to_file_uri,
@@ -158,5 +159,5 @@ def test_to_zarr_node(uri_nodes):
     zarr_node = to_zarr_node(uri)
 
     assert zarr_node.store_uri == store_uri
-    assert zarr_node.node_type is None
+    assert type(zarr_node) is ZarrNode
     assert zarr_node.path == node_path

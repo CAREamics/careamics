@@ -10,7 +10,7 @@ import zarr
 from numpy import asarray
 from numpy.typing import DTypeLike, NDArray
 
-from .zarr_access import ZarrArraySpec, ZarrNode
+from .zarr_access import ZarrArrayNode, ZarrArraySpec
 from .zarr_access_utils import file_uri_to_path
 from .zarr_hierarchy_utils import open_zarr_node
 
@@ -93,12 +93,12 @@ class DefaultZarrAccess:
         """
         self._use_zarrs = use_zarrs
 
-    def get_array_shape(self, node: ZarrNode) -> tuple[int, ...]:
+    def get_array_shape(self, node: ZarrArrayNode) -> tuple[int, ...]:
         """Return an array shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -109,12 +109,12 @@ class DefaultZarrAccess:
         with self._zarr_config():
             return tuple(self._require_array(node).shape)
 
-    def get_array_dtype(self, node: ZarrNode) -> DTypeLike:
+    def get_array_dtype(self, node: ZarrArrayNode) -> DTypeLike:
         """Return an array dtype.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -125,12 +125,12 @@ class DefaultZarrAccess:
         with self._zarr_config():
             return self._require_array(node).dtype
 
-    def get_array_chunks(self, node: ZarrNode) -> Sequence[int]:
+    def get_array_chunks(self, node: ZarrArrayNode) -> Sequence[int]:
         """Return an array chunk shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -141,12 +141,12 @@ class DefaultZarrAccess:
         with self._zarr_config():
             return self._require_array(node).chunks
 
-    def get_array_shards(self, node: ZarrNode) -> Sequence[int] | None:
+    def get_array_shards(self, node: ZarrArrayNode) -> Sequence[int] | None:
         """Return an array shard shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -157,12 +157,12 @@ class DefaultZarrAccess:
         with self._zarr_config():
             return self._require_array(node).shards
 
-    def read_array_patch(self, node: ZarrNode, patch_index: Any) -> NDArray[Any]:
+    def read_array_patch(self, node: ZarrArrayNode, patch_index: Any) -> NDArray[Any]:
         """Read a patch from an array node.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to read from.
         patch_index : Any
             Indexing object selecting the patch to read.
@@ -180,14 +180,14 @@ class DefaultZarrAccess:
 
     def create_array(
         self,
-        node: ZarrNode,
+        node: ZarrArrayNode,
         spec: ZarrArraySpec,
     ) -> None:
         """Create an output array.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Output array node.
         spec : ZarrArraySpec
             Output array specification. Parent groups must already exist.
@@ -199,13 +199,13 @@ class DefaultZarrAccess:
                 self._create_or_open_group_array(node, spec)
 
     def write_array_tile(
-        self, node: ZarrNode, tile_index: Any, data: NDArray[Any]
+        self, node: ZarrArrayNode, tile_index: Any, data: NDArray[Any]
     ) -> None:
         """Write a tile to an array node.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to write to.
         tile_index : Any
             Indexing object selecting the tile destination.
@@ -238,13 +238,13 @@ class DefaultZarrAccess:
             yield
 
     def _require_array(
-        self, node: ZarrNode, mode: Literal["r", "a", "w"] = "r"
+        self, node: ZarrArrayNode, mode: Literal["r", "a", "w"] = "r"
     ) -> zarr.Array:
         """Open a node and require that it is an array.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Node to inspect.
         mode : {"r", "a", "w"}, default="r"
             Open mode.
@@ -261,14 +261,14 @@ class DefaultZarrAccess:
 
     def _create_or_open_root_array(
         self,
-        node: ZarrNode,
+        node: ZarrArrayNode,
         spec: ZarrArraySpec,
     ) -> zarr.Array:
         """Create or open a root-array output.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Root output array node.
         spec : ZarrArraySpec
             Output array specification.
@@ -301,14 +301,14 @@ class DefaultZarrAccess:
 
     def _create_or_open_group_array(
         self,
-        node: ZarrNode,
+        node: ZarrArrayNode,
         spec: ZarrArraySpec,
     ) -> zarr.Array:
         """Create or open a group-backed output array.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Output array node.
         spec : ZarrArraySpec
             Output array specification. Parent groups must already exist.

@@ -10,7 +10,7 @@ import numpy as np
 import zarr
 from yaozarrs import bioformats2raw_series, open_group, v04, v05, v06
 
-from .zarr_access import ZarrNode
+from .zarr_access import ZarrArrayNode, ZarrGroupNode
 from .zarr_access_utils import file_uri_to_path
 from .zarr_hierarchy_utils import open_zarr_group
 
@@ -33,16 +33,8 @@ OMEDataset: TypeAlias = v05.Dataset | v04.Dataset
 class ResolvedOMEZarrNode:
     """Resolved OME-Zarr array node and metadata."""
 
-    node: ZarrNode
+    node: ZarrArrayNode
     additional_metadata: dict[str, Any]
-
-    def __post_init__(self) -> None:
-        """Ensure that `node_type` has been resolved."""
-        if self.node.node_type is None:
-            raise ValueError(
-                "ResolvedOMEZarrNode requires a ZarrNode with a resolved `node_type` "
-                '("group" or "array").'
-            )
 
 
 @dataclass(frozen=True)
@@ -130,12 +122,12 @@ def default_ome_axes_metadata(axes: str) -> list[dict[str, Any]]:
     return metadata
 
 
-def build_default_ome_metadata(node: ZarrNode, axes: str) -> OMEZarrMetadata:
+def build_default_ome_metadata(node: ZarrArrayNode, axes: str) -> OMEZarrMetadata:
     """Build default OME metadata for a non-OME Zarr array.
 
     Parameters
     ----------
-    node : ZarrNode
+    node : ZarrArrayNode
         Array node.
     axes : str
         CAREamics axes.
@@ -403,10 +395,10 @@ def _convert_floats_to_float32(value: Any) -> Any:
 
 
 def resolve_ome_zarr_nodes(
-    group_node: ZarrNode,
+    group_node: ZarrGroupNode,
     level: str = "0",
 ) -> list[ResolvedOMEZarrNode]:
-    """Resolve a Zarr node to concrete OME zarr nodes.
+    """Resolve a Zarr group to concrete OME zarr array nodes.
 
     Since only single multiscale pyramid are supported, this method returns a
     single node for a zarr node containing an array with OME-Zarr Metadata. For
@@ -414,7 +406,7 @@ def resolve_ome_zarr_nodes(
 
     Parameters
     ----------
-    group_node : ZarrNode
+    group_node : ZarrGroupNode
         Zarr group node to resolve.
     level : str, default="0"
         Multiscale level to select.
@@ -424,11 +416,6 @@ def resolve_ome_zarr_nodes(
     list[ResolvedOMEZarrNode]
         Resolved array nodes with associated OME metadata.
     """
-    if group_node.node_type is not None and group_node.node_type != "group":
-        raise ValueError(
-            f"Wrong ZarrNode node type, expected `group`, got `{group_node.node_type}`."
-        )
-
     group = open_zarr_group(group_node)
     ome_metadata = _get_ome_metadata(group)
     if ome_metadata is None:
@@ -440,6 +427,11 @@ def resolve_ome_zarr_nodes(
     # single multiscale Image
     if isinstance(ome_metadata, OMEImage):
         dataset_path, _ = _resolve_dataset(ome_metadata, level)
+        if not isinstance(group.get(dataset_path), zarr.Array):
+            raise ValueError(
+                f"OME-Zarr level '{dataset_path}' in '{group_node.source}' is not "
+                "an array."
+            )
         image_group_path = group_node.path
         resolved_path = (
             dataset_path
@@ -448,11 +440,7 @@ def resolve_ome_zarr_nodes(
         )
         return [
             ResolvedOMEZarrNode(
-                node=ZarrNode(
-                    store_uri=group_node.store_uri,
-                    path=resolved_path,
-                    node_type="array",
-                ),
+                node=ZarrArrayNode(store_uri=group_node.store_uri, path=resolved_path),
                 additional_metadata=build_ome_metadata(
                     image_group_path=image_group_path,
                     level=dataset_path,
@@ -473,10 +461,8 @@ def resolve_ome_zarr_nodes(
                 "OME/series metadata and no image group '0'."
             )
         for image_group_path in image_group_paths:
-            child_node = ZarrNode(
-                store_uri=group_node.store_uri,
-                path=image_group_path,
-                node_type="group",
+            child_node = ZarrGroupNode(
+                store_uri=group_node.store_uri, path=image_group_path
             )
             resolved_nodes.extend(resolve_ome_zarr_nodes(child_node, level=level))
         return resolved_nodes
@@ -484,12 +470,12 @@ def resolve_ome_zarr_nodes(
     return []
 
 
-def get_ome_array_metadata(array_node: ZarrNode) -> dict[str, Any]:
+def get_ome_array_metadata(array_node: ZarrArrayNode) -> dict[str, Any]:
     """Return OME metadata for an OME array node.
 
     Parameters
     ----------
-    array_node : ZarrNode
+    array_node : ZarrArrayNode
         Array node to inspect.
 
     Returns
@@ -497,19 +483,12 @@ def get_ome_array_metadata(array_node: ZarrNode) -> dict[str, Any]:
     dict[str, Any]
         Additional metadata for the explicit array.
     """
-    if array_node.node_type is not None and array_node.node_type != "array":
-        raise ValueError(
-            f"Wrong ZarrNode node type, expected `array`, got `{array_node.node_type}`."
-        )
-
     # arrays in root are not OME compatible
     if array_node.path == "":
         return {}
 
-    parent_node = ZarrNode(
-        store_uri=array_node.store_uri,
-        path=array_node.parent_path,
-        node_type="group",
+    parent_node = ZarrGroupNode(
+        store_uri=array_node.store_uri, path=array_node.parent_path
     )
 
     try:

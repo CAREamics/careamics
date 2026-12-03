@@ -11,8 +11,8 @@ from yaozarrs import validate_zarr_store
 from careamics.dataset.image_stack.zarr_access import (
     DefaultZarrAccess,
     TensorstoreZarrAccess,
+    ZarrArrayNode,
     ZarrArraySpec,
-    ZarrNode,
     path_to_file_uri,
 )
 from careamics.lightning.callbacks.prediction.zarr.ome_write_utils import (
@@ -32,11 +32,7 @@ class TestOMEStoreWriting:
 
     def test_single_image_store_validates(self, tmp_path, access_cls):
         store_path = tmp_path / "prediction.zarr"
-        node = ZarrNode(
-            store_uri=path_to_file_uri(store_path),
-            path="0",
-            node_type="array",
-        )
+        node = ZarrArrayNode(store_uri=path_to_file_uri(store_path), path="0")
 
         ensure_ome_store_structure(
             array_node=node,
@@ -62,11 +58,7 @@ class TestOMEStoreWriting:
         store_uri = path_to_file_uri(store_path)
 
         for image_group_path in ("img_0", "img_1"):
-            node = ZarrNode(
-                store_uri=store_uri,
-                path=f"{image_group_path}/0",
-                node_type="array",
-            )
+            node = ZarrArrayNode(store_uri=store_uri, path=f"{image_group_path}/0")
             ensure_ome_store_structure(
                 array_node=node,
                 axes="YX",

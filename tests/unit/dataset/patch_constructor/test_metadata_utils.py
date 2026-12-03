@@ -4,7 +4,7 @@ import numpy as np
 import zarr
 
 from careamics.dataset.image_stack import InMemoryImageStack, ZarrImageStack
-from careamics.dataset.image_stack.zarr_access import ZarrNode
+from careamics.dataset.image_stack.zarr_access import ZarrArrayNode
 from careamics.dataset.patch_constructor.metadata_utils import get_image_metadata
 
 
@@ -28,7 +28,7 @@ def test_zarr_image_stack_additional_metadata_contains_chunks_and_shards(
     )
 
     image_stack = ZarrImageStack(
-        node=ZarrNode(store_uri=store_path.as_uri(), path="array_0", node_type="array"),
+        node=ZarrArrayNode(store_uri=store_path.as_uri(), path="array_0"),
         axes="SYX",
     )
 

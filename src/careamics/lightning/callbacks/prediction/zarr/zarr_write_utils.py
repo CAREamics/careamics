@@ -6,8 +6,8 @@ from pathlib import Path
 from careamics.dataset.image_region_data import ImageRegionData
 from careamics.dataset.image_stack.zarr_access import (
     ZarrAccess,
+    ZarrArrayNode,
     ZarrArraySpec,
-    ZarrNode,
     file_uri_to_path,
     is_valid_uri,
     path_to_file_uri,
@@ -68,7 +68,7 @@ def _add_output_key(dirpath: Path, path: str | Path) -> Path:
 
 def get_zarr_destination(
     region: ImageRegionData, dirpath: Path, sample_idx: int | None = None
-) -> ZarrNode:
+) -> ZarrArrayNode:
     """Resolve the destination array for a prediction.
 
     If the source is an `"array"`, then it is written to an individual
@@ -92,22 +92,21 @@ def get_zarr_destination(
 
     Returns
     -------
-    ZarrNode
+    ZarrArrayNode
         Output array node.
     """
     # if writing a sample collection
     if sample_idx is not None:
         # get default store URI
         store_uri = get_zarr_destination(region, dirpath).store_uri
-        return ZarrNode(store_uri=store_uri, path=f"{sample_idx}/0", node_type="array")
+        return ZarrArrayNode(store_uri=store_uri, path=f"{sample_idx}/0")
 
     # array source
     if region.source == "array":
         data_idx = region.region_spec["data_idx"]
-        return ZarrNode(
+        return ZarrArrayNode(
             store_uri=path_to_file_uri(dirpath / f"array_{data_idx}.ome.zarr"),
             path="0",
-            node_type="array",
         )
 
     # valid Zarr URI
@@ -125,12 +124,11 @@ def get_zarr_destination(
 
     # file source other than Zarr
     if ".zarr" not in region.source:
-        return ZarrNode(
+        return ZarrArrayNode(
             store_uri=path_to_file_uri(
                 dirpath / f"{Path(region.source).stem}.ome.zarr"
             ),
             path="0",
-            node_type="array",
         )
 
     raise NotImplementedError(f"Invalid source: {region.source}.")
@@ -140,7 +138,7 @@ def create_array(
     *,
     access: ZarrAccess,
     region: ImageRegionData,
-    node: ZarrNode,
+    node: ZarrArrayNode,
     spec: ZarrArraySpec,
     axes: str,
     store_image_groups: dict[str, set[str]],
@@ -153,7 +151,7 @@ def create_array(
         Backend used to create the array.
     region : ImageRegionData
         Prediction metadata, including source OME metadata.
-    node : ZarrNode
+    node : ZarrArrayNode
         Output array node.
     spec : ZarrArraySpec
         Output array specification.

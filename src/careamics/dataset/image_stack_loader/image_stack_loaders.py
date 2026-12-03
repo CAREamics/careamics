@@ -15,8 +15,8 @@ from careamics.dataset.image_stack import (
 )
 from careamics.dataset.image_stack.czi_image_stack import CziImageStack
 from careamics.dataset.image_stack.zarr_access import (
+    ZarrArrayNode,
     ZarrBackend,
-    ZarrNode,
     create_zarr_access,
     get_ome_array_metadata,
     is_valid_uri,
@@ -177,18 +177,13 @@ def load_zarrs(
             )
 
         # create zarr node and determine whether it is a group or an array
-        root_node = to_zarr_node(data_source)
-        root_node = resolve_node_type(root_node)
+        root_node = resolve_node_type(to_zarr_node(data_source))
 
         # if array, instantiate image stack
-        if root_node.node_type == "array":
+        if isinstance(root_node, ZarrArrayNode):
             image_stacks.append(
                 ZarrImageStack(
-                    node=ZarrNode(
-                        store_uri=root_node.store_uri,
-                        path=root_node.path,
-                        node_type="array",
-                    ),
+                    node=root_node,
                     axes=axes,
                     access=access,
                     additional_metadata=get_ome_array_metadata(root_node),
@@ -220,11 +215,7 @@ def load_zarrs(
             )
             image_stacks.append(
                 ZarrImageStack(
-                    node=ZarrNode(
-                        store_uri=root_node.store_uri,
-                        path=full_path,
-                        node_type="array",
-                    ),
+                    node=ZarrArrayNode(store_uri=root_node.store_uri, path=full_path),
                     axes=axes,
                     access=access,
                 )

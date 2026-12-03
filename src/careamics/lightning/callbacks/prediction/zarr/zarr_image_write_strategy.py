@@ -7,8 +7,8 @@ from careamics.dataset.image_region_data import ImageRegionData
 from careamics.dataset.image_stack.zarr_access import (
     DefaultZarrAccess,
     ZarrAccess,
+    ZarrArrayNode,
     ZarrArraySpec,
-    ZarrNode,
 )
 from careamics.lightning.callbacks.prediction.image_write_utils import (
     get_complete_images,
@@ -152,10 +152,8 @@ class ZarrImageWriteStrategy:
             #  - array in collection if both S and T are present
             #  - base array in OME-NGFF Image otherwise
             if has_both_ST:
-                node = ZarrNode(
-                    store_uri=base_node.store_uri,
-                    path=f"{sample_idx}/0",
-                    node_type="array",
+                node = ZarrArrayNode(
+                    store_uri=base_node.store_uri, path=f"{sample_idx}/0"
                 )
             else:
                 node = base_node

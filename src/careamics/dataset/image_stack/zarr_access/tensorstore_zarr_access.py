@@ -22,19 +22,19 @@ from pydantic_tensorstore import (
     Zarr3Spec,
 )
 
-from .zarr_access import ZarrArraySpec, ZarrNode
+from .zarr_access import ZarrArrayNode, ZarrArraySpec
 from .zarr_access_utils import file_uri_to_path
 
 
 class TensorstoreZarrAccess:
     """TensorStore-backed Zarr access."""
 
-    def get_array_shape(self, node: ZarrNode) -> tuple[int, ...]:
+    def get_array_shape(self, node: ZarrArrayNode) -> tuple[int, ...]:
         """Return an array shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -44,12 +44,12 @@ class TensorstoreZarrAccess:
         """
         return tuple(self._require_array(node).shape)
 
-    def get_array_dtype(self, node: ZarrNode) -> DTypeLike:
+    def get_array_dtype(self, node: ZarrArrayNode) -> DTypeLike:
         """Return an array dtype.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -59,12 +59,12 @@ class TensorstoreZarrAccess:
         """
         return self._require_array(node).dtype.numpy_dtype
 
-    def get_array_chunks(self, node: ZarrNode) -> Sequence[int]:
+    def get_array_chunks(self, node: ZarrArrayNode) -> Sequence[int]:
         """Return an array chunk shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -74,12 +74,12 @@ class TensorstoreZarrAccess:
         """
         return tuple(self._require_array(node).chunk_layout.read_chunk.shape)
 
-    def get_array_shards(self, node: ZarrNode) -> Sequence[int] | None:
+    def get_array_shards(self, node: ZarrArrayNode) -> Sequence[int] | None:
         """Return an array shard shape.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to inspect.
 
         Returns
@@ -94,12 +94,12 @@ class TensorstoreZarrAccess:
             return tuple(array.chunk_layout.write_chunk.shape)
         return None
 
-    def read_array_patch(self, node: ZarrNode, patch_index: Any) -> NDArray[Any]:
+    def read_array_patch(self, node: ZarrArrayNode, patch_index: Any) -> NDArray[Any]:
         """Read a patch from an array node.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to read from.
         patch_index : Any
             Indexing object selecting the patch to read.
@@ -113,14 +113,14 @@ class TensorstoreZarrAccess:
 
     def create_array(
         self,
-        node: ZarrNode,
+        node: ZarrArrayNode,
         spec: ZarrArraySpec,
     ) -> None:
         """Create or open an output array.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Output array node.
         spec : ZarrArraySpec
             Output array specification. Parent groups must already exist.
@@ -154,13 +154,13 @@ class TensorstoreZarrAccess:
         ts.open(tensorstore_spec).result()
 
     def write_array_tile(
-        self, node: ZarrNode, tile_index: Any, data: NDArray[Any]
+        self, node: ZarrArrayNode, tile_index: Any, data: NDArray[Any]
     ) -> None:
         """Write a tile to an array node.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to write to.
         tile_index : Any
             Indexing object selecting the tile destination.
@@ -170,13 +170,13 @@ class TensorstoreZarrAccess:
         self._require_array(node, mode="a")[tile_index].write(data).result()
 
     def _require_array(
-        self, node: ZarrNode, mode: Literal["r", "a", "w"] = "r"
+        self, node: ZarrArrayNode, mode: Literal["r", "a", "w"] = "r"
     ) -> ts.TensorStore:
         """Open a node as a TensorStore array.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to open.
         mode : {"r", "a", "w"}, default="r"
             Open mode.
@@ -192,13 +192,13 @@ class TensorstoreZarrAccess:
         return opened
 
     def _open_tensorstore_array(
-        self, node: ZarrNode, mode: Literal["r", "a", "w"] = "r"
+        self, node: ZarrArrayNode, mode: Literal["r", "a", "w"] = "r"
     ) -> ts.TensorStore:
         """Open a TensorStore array.
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node to open.
         mode : {"r", "a", "w"}, default="r"
             Open mode.
@@ -218,7 +218,7 @@ class TensorstoreZarrAccess:
 
     def _spec(
         self,
-        node: ZarrNode,
+        node: ZarrArrayNode,
         *,
         metadata: Zarr3Metadata | None = None,
         create: bool = False,
@@ -227,7 +227,7 @@ class TensorstoreZarrAccess:
 
         Parameters
         ----------
-        node : ZarrNode
+        node : ZarrArrayNode
             Array node.
         metadata : Zarr3Metadata or None, default=None
             Optional array metadata.

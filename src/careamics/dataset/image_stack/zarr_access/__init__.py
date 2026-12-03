@@ -7,7 +7,13 @@ from .ome_utils import (
     resolve_ome_zarr_nodes,
 )
 from .tensorstore_zarr_access import TensorstoreZarrAccess
-from .zarr_access import ZarrAccess, ZarrArraySpec, ZarrNode
+from .zarr_access import (
+    ZarrAccess,
+    ZarrArrayNode,
+    ZarrArraySpec,
+    ZarrGroupNode,
+    ZarrNode,
+)
 from .zarr_access_factory import ZarrBackend, create_zarr_access
 from .zarr_access_utils import (
     file_uri_to_path,
@@ -21,8 +27,10 @@ __all__ = [
     "DefaultZarrAccess",
     "TensorstoreZarrAccess",
     "ZarrAccess",
+    "ZarrArrayNode",
     "ZarrArraySpec",
     "ZarrBackend",
+    "ZarrGroupNode",
     "ZarrNode",
     "build_default_ome_metadata",
     "create_zarr_access",
