@@ -409,12 +409,6 @@ def create_tilt_axis_split_datasets(
 ) -> tuple[CareamicsDataset[ImageStack], CareamicsDataset[ImageStack]]:
     """Create datasets with validation reserved along a tilt axis (cryoCARE).
 
-    The input data is patched with a stratified strategy. A contiguous validation slab
-    is reserved at the high-coordinate end of `tilt_axis` for every image stack and
-    sample. Training patches are restricted to the complementary region.
-
-    This factory method is meant to be used for cryoCARE.
-
     Parameters
     ----------
     config : DataConfig
@@ -427,7 +421,7 @@ def create_tilt_axis_split_datasets(
     tilt_axis : str, default="Y"
         Axis along which to split the volumes. Must be `"Z"`, `"Y"`, or `"X"`.
     validation_fraction : float, default=0.1
-        Fraction of the selected axis reserved for validation.
+        Approximate fraction of the selected axis reserved for validation.
     model_constraints : ModelConstraints, optional
         If provided, validate the data shapes against the model constraints.
 

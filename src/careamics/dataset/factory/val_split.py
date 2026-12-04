@@ -16,8 +16,9 @@ def create_tilt_axis_split(
 ) -> tuple[StratifiedPatching, FixedPatching]:
     """Create train and validation patching strategies split along a spatial axis.
 
-    Grid cells that could produce a patch crossing the boundary between train and val
-    are excluded from training and validation.
+    Validation occupies a grid-aligned slab at the start of the selected axis.
+    The requested width is rounded to the nearest patch width, with a minimum of
+    one patch.
 
     Parameters
     ----------
@@ -26,8 +27,7 @@ def create_tilt_axis_split(
     tilt_axis : str
         Axis along which to split the volume. Must be `"Z"`, `"Y"`, or `"X"`.
     validation_fraction : float
-        Fraction of the selected spatial axis reserved for validation. The validation
-        slab is placed at the high-coordinate end of the axis.
+        Approximate fraction of the selected spatial axis reserved for validation.
 
     Returns
     -------
@@ -48,27 +48,21 @@ def create_tilt_axis_split(
             "Tilt-axis validation splitting is only supported for 3D patches."
         )
 
-    axis_idx = "ZYX".index(tilt_axis)  # splitting happens in canonical space
+    axis_idx = "ZYX".index(tilt_axis)
 
     all_grid_coords = stratified_patching.get_all_grid_coords()
     validation_specs: list[PatchSpecs] = []
-    count_train_regions = 0
-    count_val_regions = 0
 
     # loop over files
     for data_idx, data_shape in enumerate(stratified_patching.data_shapes):
         spatial_shape = tuple(data_shape[-3:])
 
-        cutoff = int(spatial_shape[axis_idx] * (1 - validation_fraction)) - 1
-
-        # check if cutoff is too close to one of the edges, in which case
-        # take the minimum cutoff that fits a patch
-        # see `cryocare.internals.CryoCAREDataModule` original implementation
-        if (
-            spatial_shape[axis_idx] - cutoff < patch_size[axis_idx]
-            or cutoff < patch_size[axis_idx]
-        ):
-            cutoff = spatial_shape[axis_idx] - patch_size[axis_idx] - 1
+        # number of training sampling regions
+        train_fraction = 1 - validation_fraction
+        n_regions = max(
+            1,
+            int(spatial_shape[axis_idx] * train_fraction / patch_size[axis_idx] + 0.5),
+        )
 
         # loop over sample
         for sample_idx in range(data_shape[0]):
@@ -76,27 +70,20 @@ def create_tilt_axis_split(
             train_excluded_coords: list[tuple[int, ...]] = []
 
             for grid_coord in all_grid_coords[sample_id]:
+                if grid_coord[axis_idx] < n_regions:
+                    continue
+
+                train_excluded_coords.append(grid_coord)
                 coord = tuple(
                     int(grid * size)
                     for grid, size in zip(grid_coord, patch_size, strict=True)
                 )
-                patch_end = coord[axis_idx] + patch_size[axis_idx]
-
-                # exclude cross boundary
-                in_train = patch_end <= cutoff
-                in_validation = coord[axis_idx] >= cutoff and patch_end <= (
-                    spatial_shape[axis_idx]
-                )
-
-                # exclude grid cell from training
-                if in_train:
-                    count_train_regions += 1
-                else:
-                    train_excluded_coords.append(grid_coord)
-
-                # add to validation
-                if in_validation:
-                    count_val_regions += 1
+                if all(
+                    start + size <= length
+                    for start, size, length in zip(
+                        coord, patch_size, spatial_shape, strict=True
+                    )
+                ):
                     validation_specs.append(
                         {
                             "data_idx": data_idx,
@@ -110,15 +97,15 @@ def create_tilt_axis_split(
                 data_idx, sample_idx, train_excluded_coords
             )
 
-    if count_train_regions == 0 or stratified_patching.n_patches == 0:
+    if stratified_patching.n_patches == 0:
         raise ValueError(
             "The tilt-axis split leaves no training patches. Reduce the validation "
             "fraction or patch size."
         )
-    if count_val_regions == 0:
+    if not validation_specs:
         raise ValueError(
             "The tilt-axis split leaves no validation patches. Increase the validation "
-            "fraction, or reduce the patch size."
+            "fraction or reduce the patch size."
         )
 
     return stratified_patching, FixedPatching(validation_specs)
