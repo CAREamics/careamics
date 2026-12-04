@@ -57,11 +57,13 @@ def create_tilt_axis_split(
     for data_idx, data_shape in enumerate(stratified_patching.data_shapes):
         spatial_shape = tuple(data_shape[-3:])
 
-        # number of training sampling regions
-        train_fraction = 1 - validation_fraction
-        n_regions = max(
+        # cutoff in sampling grid space
+        grid_cutoff = max(
             1,
-            int(spatial_shape[axis_idx] * train_fraction / patch_size[axis_idx] + 0.5),
+            int(
+                spatial_shape[axis_idx] * validation_fraction / patch_size[axis_idx]
+                + 0.5
+            ),
         )
 
         # loop over sample
@@ -70,7 +72,7 @@ def create_tilt_axis_split(
             train_excluded_coords: list[tuple[int, ...]] = []
 
             for grid_coord in all_grid_coords[sample_id]:
-                if grid_coord[axis_idx] < n_regions:
+                if grid_coord[axis_idx] >= grid_cutoff:
                     continue
 
                 train_excluded_coords.append(grid_coord)

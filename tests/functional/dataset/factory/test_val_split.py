@@ -65,57 +65,57 @@ def test_tilt_axis_split_does_not_cross_boundary(tilt_axis: str, axis_idx: int):
         tilt_axis=tilt_axis,
         validation_fraction=0.25,
     )
-    cutoff = 48
+    cutoff = 16
 
     assert train_patching.n_patches > 0
     assert val_patching.n_patches > 0
 
     for index in range(train_patching.n_patches):
         spec = train_patching.get_patch_spec(index)
-        assert spec["coords"][axis_idx] + patch_size[axis_idx] <= cutoff
+        assert spec["coords"][axis_idx] >= cutoff
 
     for index in range(val_patching.n_patches):
         spec = val_patching.get_patch_spec(index)
-        assert spec["coords"][axis_idx] >= cutoff
-        assert spec["coords"][axis_idx] + patch_size[axis_idx] <= 64
+        assert spec["coords"][axis_idx] + patch_size[axis_idx] <= cutoff
 
 
 @pytest.mark.parametrize("axis_length", [16, 18, 24])
-def test_tilt_axis_split_raises_when_validation_region_is_too_small(axis_length: int):
-    """Raise when no grid-aligned validation patch fits beyond the cutoff."""
+def test_tilt_axis_split_reserves_minimum_validation_patch(axis_length: int):
+    """Reserve one validation cell for a small requested fraction."""
     patching_strategy = StratifiedPatching(
         [(1, 1, axis_length, 16, 16)], (8, 8, 8), seed=42
     )
 
-    with pytest.raises(ValueError, match="no validation patches"):
-        create_tilt_axis_split(
-            patching_strategy, tilt_axis="Z", validation_fraction=0.1
-        )
-
-
-def test_tilt_axis_split_reserves_at_least_one_training_region():
-    """Reserve one training region when the requested training slab is small."""
-    patching_strategy = StratifiedPatching([(1, 1, 16, 16, 16)], (8, 8, 8), seed=42)
-
-    train, val = create_tilt_axis_split(patching_strategy, "Z", 0.9)
+    train, val = create_tilt_axis_split(patching_strategy, "Z", 0.1)
     assert train.n_patches > 0
     assert val.n_patches == 4
-    assert all(val.get_patch_spec(i)["coords"][0] == 8 for i in range(val.n_patches))
+    assert all(val.get_patch_spec(i)["coords"][0] == 0 for i in range(val.n_patches))
+    assert all(
+        train.get_patch_spec(i)["coords"][0] >= 8 for i in range(train.n_patches)
+    )
 
 
-@pytest.mark.parametrize("fraction,cutoff", [(0.24, 48), (0.32, 40), (0.3125, 48)])
+def test_tilt_axis_split_raises_when_no_training_patch_remains():
+    """Raise when the rounded validation slab occupies the whole axis."""
+    patching_strategy = StratifiedPatching([(1, 1, 16, 16, 16)], (8, 8, 8), seed=42)
+
+    with pytest.raises(ValueError, match="no training patches"):
+        create_tilt_axis_split(patching_strategy, "Z", 0.9)
+
+
+@pytest.mark.parametrize("fraction,cutoff", [(0.24, 16), (0.32, 24), (0.3125, 24)])
 def test_tilt_axis_split_rounds_to_nearest_patch(fraction: float, cutoff: int):
-    """Round the training boundary to a patch boundary, rounding halves up."""
+    """Round the validation boundary to a patch boundary, rounding halves up."""
     patching = StratifiedPatching([(1, 1, 64, 16, 16)], (8, 8, 8), seed=42)
     train, val = create_tilt_axis_split(patching, "Z", fraction)
 
-    assert val.n_patches == (64 - cutoff) // 8 * 4
+    assert val.n_patches == cutoff // 8 * 4
     assert (
-        min(val.get_patch_spec(i)["coords"][0] for i in range(val.n_patches)) == cutoff
+        max(val.get_patch_spec(i)["coords"][0] + 8 for i in range(val.n_patches))
+        == cutoff
     )
     assert all(
-        train.get_patch_spec(i)["coords"][0] + 8 <= cutoff
-        for i in range(train.n_patches)
+        train.get_patch_spec(i)["coords"][0] >= cutoff for i in range(train.n_patches)
     )
 
 
@@ -143,5 +143,5 @@ def test_create_tilt_axis_split_datasets():
     assert len(val_dataset) > 0
     train_spec = train_dataset.patch_constructor.patching_strategy.get_patch_spec(0)
     val_spec = val_dataset.patch_constructor.patching_strategy.get_patch_spec(0)
-    assert train_spec["coords"][1] + 8 <= 48
-    assert val_spec["coords"][1] >= 48
+    assert train_spec["coords"][1] >= 16
+    assert val_spec["coords"][1] + 8 <= 16
