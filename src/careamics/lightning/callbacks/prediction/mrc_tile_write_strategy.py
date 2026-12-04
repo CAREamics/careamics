@@ -146,6 +146,8 @@ class MrcTileWriteStrategy(WriteStrategy):
         self._maps: dict[Path, mrcfile.mrcfile.MrcFile] = {}
         self._shapes: dict[Path, tuple[int, ...]] = {}
         self._dtypes: dict[Path, np.dtype] = {}
+        self._tiles_written: dict[Path, int] = {}
+        self._expected_tiles: dict[Path, int] = {}
         self.source_base: Path | None = None
 
     def set_source_base(self, source_base: Path | None) -> None:
@@ -222,6 +224,18 @@ class MrcTileWriteStrategy(WriteStrategy):
         self._maps[destination] = mapped
         return mapped
 
+    def _close_map(self, destination: Path) -> None:
+        """Flush and close the memory map for one destination.
+
+        Parameters
+        ----------
+        destination : pathlib.Path
+            Path of the mapped MRC file to close.
+        """
+        self._maps.pop(destination).close()
+        self._shapes.pop(destination)
+        self._dtypes.pop(destination)
+
     def write_tile(self, dirpath: Path, region: ImageRegionData) -> None:
         """Write one prediction tile to its destination MRC.
 
@@ -234,6 +248,22 @@ class MrcTileWriteStrategy(WriteStrategy):
         """
         handler = MrcTileHandler(region)
         destination = self._destination(region, dirpath)
+        expected_tiles = region.region_spec["total_tiles"]
+
+        if destination not in self._expected_tiles:
+            self._expected_tiles[destination] = expected_tiles
+        elif self._expected_tiles[destination] != expected_tiles:
+            raise ValueError(
+                f"Tiles written to '{destination}' have inconsistent total tile counts."
+            )
+
+        tiles_written = self._tiles_written.get(destination, 0)
+        if tiles_written >= expected_tiles:
+            raise ValueError(
+                f"More tiles written to '{destination}' than expected. "
+                f"Expected {expected_tiles}, found at least {tiles_written + 1}."
+            )
+
         mapped = self._maps.get(destination)
         if mapped is None:
             mapped = self._open_map(destination, region, handler)
@@ -248,6 +278,10 @@ class MrcTileWriteStrategy(WriteStrategy):
             )
         mapped.data[handler.stitch_slices] = handler.restored_crop
         mapped.flush()
+        self._tiles_written[destination] = tiles_written + 1
+
+        if self._tiles_written[destination] == expected_tiles:
+            self._close_map(destination)
 
     def write_batch(self, dirpath: Path, predictions: list[ImageRegionData]) -> None:
         """Write all prediction tiles in a batch.
@@ -269,6 +303,8 @@ class MrcTileWriteStrategy(WriteStrategy):
         self._maps.clear()
         self._shapes.clear()
         self._dtypes.clear()
+        self._tiles_written.clear()
+        self._expected_tiles.clear()
 
     def __del__(self) -> None:
         """Close any maps still owned by this writer."""
