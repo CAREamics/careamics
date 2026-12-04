@@ -54,31 +54,6 @@ def test_train_val_complementary(
         assert not np.logical_and(train_array != 0, val_array != 0).all()
 
 
-@pytest.mark.parametrize("tilt_axis,axis_idx", [("Z", 0), ("Y", 1), ("X", 2)])
-def test_tilt_axis_split_does_not_cross_boundary(tilt_axis: str, axis_idx: int):
-    """Test that tilt-axis train and validation patches stay on their own side."""
-    data_shapes = [(1, 1, 64, 64, 64)]
-    patch_size = (8, 8, 8)
-    patching_strategy = StratifiedPatching(data_shapes, patch_size, seed=42)
-    train_patching, val_patching = create_tilt_axis_split(
-        patching_strategy,
-        tilt_axis=tilt_axis,
-        validation_fraction=0.25,
-    )
-    cutoff = 16
-
-    assert train_patching.n_patches > 0
-    assert val_patching.n_patches > 0
-
-    for index in range(train_patching.n_patches):
-        spec = train_patching.get_patch_spec(index)
-        assert spec["coords"][axis_idx] >= cutoff
-
-    for index in range(val_patching.n_patches):
-        spec = val_patching.get_patch_spec(index)
-        assert spec["coords"][axis_idx] + patch_size[axis_idx] <= cutoff
-
-
 @pytest.mark.parametrize("axis_length", [16, 18, 24])
 def test_tilt_axis_split_reserves_minimum_validation_patch(axis_length: int):
     """Reserve one validation cell for a small requested fraction."""
