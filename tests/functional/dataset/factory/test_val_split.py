@@ -79,8 +79,8 @@ def test_tilt_axis_split_raises_when_no_training_patch_remains():
 
 
 @pytest.mark.parametrize("fraction,cutoff", [(0.24, 16), (0.32, 24), (0.3125, 24)])
-def test_tilt_axis_split_rounds_to_nearest_patch(fraction: float, cutoff: int):
-    """Round the validation boundary to a patch boundary, rounding halves up."""
+def test_tilt_axis_split_rounds_to_nearest_grid_boundary(fraction: float, cutoff: int):
+    """Round the validation boundary to the nearest grid boundary, with halves up."""
     patching = StratifiedPatching([(1, 1, 64, 16, 16)], (8, 8, 8), seed=42)
     train, val = create_tilt_axis_split(patching, "Z", fraction)
 
