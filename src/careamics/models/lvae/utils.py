@@ -193,6 +193,45 @@ def crop_img_tensor(x: torch.Tensor, size: Sequence[int]) -> torch.Tensor:
     return _pad_crop_img(x, size, "crop")
 
 
+def spatial_pad_crop(x: torch.Tensor, target_size: Sequence[int]) -> torch.Tensor:
+    """Pad or crop a tensor to a target spatial size.
+
+    Each axis is changed symmetrically. An odd difference is applied on the
+    high side. Padding is zeros.
+
+    Parameters
+    ----------
+    x : torch.Tensor
+        Input tensor of shape ``(N, C, *spatial)``.
+    target_size : Sequence of int
+        Target spatial size, one entry per spatial axis.
+
+    Returns
+    -------
+    torch.Tensor
+        The padded or cropped tensor.
+    """
+    x_size = x.size()[2:]
+    delta = [ts - xs for ts, xs in zip(target_size, x_size, strict=True)]
+    crop_delta = [
+        (abs(d) // 2, abs(d) // 2 + abs(d) % 2) if d < 0 else (0, 0) for d in delta
+    ]
+    pad_delta = [(d // 2, d // 2 + d % 2) if d > 0 else (0, 0) for d in delta]
+
+    pad: list[int] = []
+    for low, high in reversed(pad_delta):
+        pad.append(low)
+        pad.append(high)
+    x = nn.functional.pad(x, pad)
+    x_size = x.size()[2:]
+    slices = [slice(0, x.size(0)), slice(0, x.size(1))]
+    slices += [
+        slice(start, size - end)
+        for (start, end), size in zip(crop_delta, x_size, strict=True)
+    ]
+    return x[tuple(slices)]
+
+
 class StableExponential:
     """Numerically stable redefinition of ``exp()`` and its inverse ``log()``.
 
