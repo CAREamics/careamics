@@ -83,6 +83,28 @@ def test_activation_wrong_values():
         LVAEConfig(**model_params)
 
 
+def test_residual_block_options():
+    """Test that residual-block options accept the COSDD values."""
+    config = LVAEConfig(
+        architecture="LVAE",
+        nonlinearity="Mish",
+        gate_nonlinearity="Tanh",
+        res_block_type="bacbac",
+        scale_initialisation=True,
+    )
+
+    assert config.nonlinearity == "Mish"
+    assert config.gate_nonlinearity == "Tanh"
+    assert config.res_block_type == "bacbac"
+    assert config.scale_initialisation is True
+
+
+def test_residual_block_option_rejects_invalid():
+    """Test that an unknown residual-block layout is rejected."""
+    with pytest.raises(ValueError):
+        LVAEConfig(architecture="LVAE", res_block_type="bacd")
+
+
 def test_parameters_wrong_values_by_assigment():
     """Test that wrong values are not accepted through assignment."""
     model_params = {
