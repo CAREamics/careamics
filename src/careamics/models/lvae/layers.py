@@ -1515,7 +1515,8 @@ class TopDownLayer(nn.Module):
             above.
         n_img_prior : int or None
             The number of images to be generated from the unconditional prior
-            distribution p(z_L).
+            distribution p(z_L). A 4D prior is expanded along the batch. Any
+            other rank is repeated along the batch.
 
         Returns
         -------
@@ -1526,9 +1527,10 @@ class TopDownLayer(nn.Module):
         if self.is_top_layer:
             p_params = self.top_prior_params
 
-            # Sample specific number of images by expanding the prior
-            if n_img_prior is not None:
+            if n_img_prior is not None and p_params.ndim == 4:
                 p_params = p_params.expand(n_img_prior, -1, -1, -1)
+            elif n_img_prior is not None:
+                p_params = p_params.repeat_interleave(n_img_prior, dim=0)
 
         # Else the input from the layer above is p_params itself
         else:

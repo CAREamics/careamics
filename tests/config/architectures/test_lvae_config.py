@@ -208,6 +208,41 @@ def test_downsampling_rejects_wrong_length():
         )
 
 
+def test_stem_head_options():
+    """Test that stem, head, padding and checkpoint options accept COSDD values."""
+    config = LVAEConfig(
+        architecture="LVAE",
+        in_channels=3,
+        encoder_conv_padding_mode="replicate",
+        decoder_head="conv1x1",
+        predict_logvar=False,
+        spatial_pad="multiple_of_downsample",
+        checkpointed=True,
+    )
+
+    assert config.in_channels == 3
+    assert config.encoder_conv_padding_mode == "replicate"
+    assert config.decoder_head == "conv1x1"
+    assert config.spatial_pad == "multiple_of_downsample"
+    assert config.checkpointed is True
+
+
+def test_decoder_head_rejects_invalid():
+    """Test that unknown heads and invalid head, channel or padding sets fail."""
+    with pytest.raises(ValueError):
+        LVAEConfig(architecture="LVAE", decoder_head="linear")
+    with pytest.raises(ValueError):
+        LVAEConfig(architecture="LVAE", decoder_head="conv1x1")
+    with pytest.raises(ValueError):
+        LVAEConfig(architecture="LVAE", in_channels=3, multiscale_count=2)
+    with pytest.raises(ValueError):
+        LVAEConfig(
+            architecture="LVAE",
+            spatial_pad="multiple_of_downsample",
+            multiscale_count=2,
+        )
+
+
 def test_parameters_wrong_values_by_assigment():
     """Test that wrong values are not accepted through assignment."""
     model_params = {

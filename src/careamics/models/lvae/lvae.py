@@ -11,6 +11,7 @@ from typing import Literal, Union
 import numpy as np
 import torch
 import torch.nn as nn
+from torch.utils.checkpoint import checkpoint
 
 from careamics.models.model_utils import get_activation
 
@@ -21,7 +22,7 @@ from .layers import (
     TopDownDeterministicResBlock,
     TopDownLayer,
 )
-from .utils import Interpolate, crop_img_tensor
+from .utils import Interpolate, crop_img_tensor, spatial_pad_crop
 
 
 class LVAE(nn.Module):
@@ -95,6 +96,26 @@ class LVAE(nn.Module):
     var_clip_max : float or None, default=20.0
         Upper clip on the log-variance, or on the softplus input when
         ``latent_std`` is ``softplus``. ``None`` disables the clip.
+    in_channels : int, default=1
+        Number of input channels.
+    encoder_conv_padding_mode : {"zeros", "replicate"}, default="zeros"
+        ``padding_mode`` of the first bottom-up convolution.
+    decoder_head : {"res_k3", "conv1x1"}, default="res_k3"
+        Output head. ``res_k3`` keeps the residual stack and the kernel-3
+        projection. ``conv1x1`` uses one kernel-1 convolution from
+        ``n_filters`` to ``output_channels`` and does not add channels for
+        ``predict_logvar``.
+    spatial_pad : {"none", "multiple_of_downsample"}, default="none"
+        ``multiple_of_downsample`` pads each spatial axis with zeros to a
+        multiple of that axis's total downsampling factor, then crops the
+        output back to the input size. The top latent keeps at least 2
+        pixels with reflect stochastic padding, and an even YX size with
+        ``crop_q_to_even``. The extra pixel of an odd pad or crop is on the
+        high side. ``none`` does not pad.
+    checkpointed : bool, default=False
+        When True, bottom-up and top-down layers with an even index run under
+        activation checkpointing. In training, their batch normalization
+        statistics are then updated twice per step.
 
     Raises
     ------
@@ -131,6 +152,11 @@ class LVAE(nn.Module):
         stochastic_padding_mode: Literal["zeros", "reflect"] = "zeros",
         crop_q_to_even: bool = True,
         var_clip_max: float | None = 20.0,
+        in_channels: int = 1,
+        encoder_conv_padding_mode: Literal["zeros", "replicate"] = "zeros",
+        decoder_head: Literal["res_k3", "conv1x1"] = "res_k3",
+        spatial_pad: Literal["none", "multiple_of_downsample"] = "none",
+        checkpointed: bool = False,
     ):
         """Constructor.
 
@@ -203,6 +229,26 @@ class LVAE(nn.Module):
         var_clip_max : float or None, default=20.0
             Upper clip on the log-variance, or on the softplus input when
             ``latent_std`` is ``softplus``. ``None`` disables the clip.
+        in_channels : int, default=1
+            Number of input channels.
+        encoder_conv_padding_mode : {"zeros", "replicate"}, default="zeros"
+            ``padding_mode`` of the first bottom-up convolution.
+        decoder_head : {"res_k3", "conv1x1"}, default="res_k3"
+            Output head. ``res_k3`` keeps the residual stack and the kernel-3
+            projection. ``conv1x1`` uses one kernel-1 convolution from
+            ``n_filters`` to ``output_channels`` and does not add channels for
+            ``predict_logvar``.
+        spatial_pad : {"none", "multiple_of_downsample"}, default="none"
+            ``multiple_of_downsample`` pads each spatial axis with zeros to a
+            multiple of that axis's total downsampling factor, then crops the
+            output back to the input size. The top latent keeps at least 2
+            pixels with reflect stochastic padding, and an even YX size with
+            ``crop_q_to_even``. The extra pixel of an odd pad or crop is on the
+            high side. ``none`` does not pad.
+        checkpointed : bool, default=False
+            When True, bottom-up and top-down layers with an even index run
+            under activation checkpointing. In training, their batch
+            normalization statistics are then updated twice per step.
         """
         super().__init__()
 
@@ -231,6 +277,10 @@ class LVAE(nn.Module):
         self.latent_std = latent_std
         self.stochastic_padding_mode = stochastic_padding_mode
         self.crop_q_to_even = crop_q_to_even
+        self.encoder_conv_padding_mode = encoder_conv_padding_mode
+        self.decoder_head = decoder_head
+        self.spatial_pad = spatial_pad
+        self.checkpointed = checkpointed
         self.enable_topdown_normalize_factor = enable_topdown_normalize_factor
         self.encoder_first_conv_kernel = encoder_first_conv_kernel
         # -------------------------------------------------------
@@ -260,7 +310,7 @@ class LVAE(nn.Module):
 
         # -------------------------------------------------------
         # Data attributes
-        self.color_ch = 1  # TODO for now we only support 1 channel
+        self.color_ch = in_channels
         self.normalized_input = True
         # -------------------------------------------------------
 
@@ -329,18 +379,24 @@ class LVAE(nn.Module):
 
         # Top-down layers
         self.top_down_layers = self.create_top_down_layers()
-        self.final_top_down = self.create_final_topdown_layer(
-            not self.no_initial_downscaling
-        )
-
-        # Output layer --> Project to target_ch many channels
-        logvar_ch_needed = self.predict_logvar
-        self.output_layer = self.parameter_net = self.decoder_conv_op(
-            self.n_filters,
-            self.target_ch * (1 + logvar_ch_needed),
-            kernel_size=3,
-            padding=1,
-        )
+        if self.decoder_head == "res_k3":
+            self.final_top_down = self.create_final_topdown_layer(
+                not self.no_initial_downscaling
+            )
+            # Output layer --> Project to target_ch many channels
+            logvar_ch_needed = self.predict_logvar
+            self.output_layer = self.parameter_net = self.decoder_conv_op(
+                self.n_filters,
+                self.target_ch * (1 + logvar_ch_needed),
+                kernel_size=3,
+                padding=1,
+            )
+        else:
+            self.final_top_down = self.decoder_conv_op(
+                self.n_filters,
+                self.target_ch,
+                kernel_size=1,
+            )
 
     ### SET OF METHODS TO CREATE MODEL BLOCKS
     def create_first_bottom_up(
@@ -380,6 +436,7 @@ class LVAE(nn.Module):
             kernel_size=self.encoder_first_conv_kernel,
             padding=self.encoder_first_conv_kernel // 2,
             stride=init_stride,
+            padding_mode=self.encoder_conv_padding_mode,
         )
 
         modules = [conv_block, nonlin]
@@ -717,7 +774,15 @@ class LVAE(nn.Module):
             if self._multiscale_count > 1 and i + 1 < inp.shape[1]:
                 assert self.lowres_first_bottom_ups is not None
                 lowres_x = self.lowres_first_bottom_ups[i](inp[:, i + 1 : i + 2])
-            x, bu_value = self.bottom_up_layers[i](x, lowres_x=lowres_x)
+            if self.checkpointed and i % 2 == 0:
+                x, bu_value = checkpoint(
+                    self.bottom_up_layers[i],
+                    x,
+                    lowres_x,
+                    use_reentrant=False,
+                )
+            else:
+                x, bu_value = self.bottom_up_layers[i](x, lowres_x=lowres_x)
             bu_values.append(bu_value)
 
         return bu_values
@@ -729,7 +794,7 @@ class LVAE(nn.Module):
         constant_layers: Union[Sequence[int], None] = None,
         forced_latent: Union[list[torch.Tensor], None] = None,
         top_down_layers: Union[nn.ModuleList, None] = None,
-        final_top_down_layer: Union[nn.Sequential, None] = None,
+        final_top_down_layer: Union[nn.Module, None] = None,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """
         Method defines the forward pass through the LVAE Decoder, the so-called.
@@ -755,7 +820,7 @@ class LVAE(nn.Module):
         top_down_layers : nn.ModuleList, optional
             A list of top-down layers to use in the top-down pass. If `None`, the method
             uses the default layers defined in the constructor.
-        final_top_down_layer : nn.Sequential, optional
+        final_top_down_layer : torch.nn.Module, optional
             The last top-down layer of the top-down pass. If `None`, the method uses the
             default layers defined in the constructor.
 
@@ -826,17 +891,32 @@ class LVAE(nn.Module):
             skip_input = out
 
             # Full top-down layer, including sampling and deterministic part
-            out, aux = top_down_layers[i](
-                input_=out,
-                skip_connection_input=skip_input,
-                inference_mode=inference_mode,
-                bu_value=bu_value,
-                n_img_prior=n_img_prior,
-                force_constant_output=constant_out,
-                forced_latent=forced_latent[i],
-                mode_pred=self.mode_pred,
-                var_clip_max=self._var_clip_max,
-            )
+            if self.checkpointed and i % 2 == 0:
+                out, aux = checkpoint(
+                    top_down_layers[i],
+                    out,
+                    skip_input,
+                    inference_mode,
+                    bu_value,
+                    n_img_prior,
+                    forced_latent[i],
+                    constant_out,
+                    self.mode_pred,
+                    var_clip_max=self._var_clip_max,
+                    use_reentrant=False,
+                )
+            else:
+                out, aux = top_down_layers[i](
+                    input_=out,
+                    skip_connection_input=skip_input,
+                    inference_mode=inference_mode,
+                    bu_value=bu_value,
+                    n_img_prior=n_img_prior,
+                    force_constant_output=constant_out,
+                    forced_latent=forced_latent[i],
+                    mode_pred=self.mode_pred,
+                    var_clip_max=self._var_clip_max,
+                )
             # Save useful variables
             z[i] = aux["z"]  # sampled variable at this layer (batch, ch, h, w)
             kl[i] = aux["kl_samplewise"]  # (batch, )
@@ -871,13 +951,19 @@ class LVAE(nn.Module):
         Parameters
         ----------
         x : torch.Tensor
-            The input tensor of shape (B, C, H, W).
+            The input tensor of shape (B, C, [Z], Y, X). When ``spatial_pad`` is
+            ``multiple_of_downsample``, each spatial axis is padded to a multiple
+            of its total downsampling factor and the output is cropped back to
+            this tensor's spatial size.
 
         Returns
         -------
         tuple of (torch.Tensor, dict[str, torch.Tensor])
             The output tensor and a dictionary of auxiliary top-down quantities.
         """
+        original_size = x.size()[2:]
+        if self.spatial_pad == "multiple_of_downsample":
+            x = spatial_pad_crop(x, self._padded_spatial_size(original_size))
         img_size = x.size()[2:]
 
         # Bottom-up inference: return list of length n_layers (bottom to top)
@@ -897,7 +983,10 @@ class LVAE(nn.Module):
             # Restore original image size
             out = crop_img_tensor(out, img_size)
 
-        out = self.output_layer(out)
+        if self.decoder_head == "res_k3":
+            out = self.output_layer(out)
+        if self.spatial_pad == "multiple_of_downsample":
+            out = spatial_pad_crop(out, original_size[-out.ndim + 2 :])
 
         return out, td_data
 
@@ -1001,8 +1090,68 @@ class LVAE(nn.Module):
                     spatial[axis] //= factor
         return tuple(spatial)
 
+    def _downsampling_factors(self) -> list[int]:
+        """Return the total encoder resampling factor on each spatial axis.
+
+        ``downsampling is None`` uses one application of ``encoder_conv_strides``
+        per layer. ``resample_each_block`` applies that stride once per residual
+        block instead.
+
+        Returns
+        -------
+        list of int
+            Product of the resampling scales on each axis. Each entry is a
+            power of two when every scale is a power of two.
+        """
+        factors = [1] * len(self.image_size)
+        if self.downsampling is None:
+            repeats = self.encoder_blocks_per_layer if self.resample_each_block else 1
+            for axis, stride in enumerate(self.encoder_conv_strides):
+                factors[axis] = int(stride) ** (self.n_layers * repeats)
+            return factors
+
+        for index, steps in enumerate(self.downsampling):
+            if self.resample_each_block:
+                times = self.encoder_blocks_per_layer
+            else:
+                times = self.downsample[index]
+            for axis, step in enumerate(steps):
+                factors[axis] *= 2 ** (step * times)
+        return factors
+
+    def _padded_spatial_size(self, size: Sequence[int]) -> list[int]:
+        """Return the spatial size rounded up to the total downsampling factor.
+
+        Parameters
+        ----------
+        size : Sequence of int
+            Spatial size, one entry per axis.
+
+        Returns
+        -------
+        list of int
+            Size on each axis, divisible by that axis's total downsampling
+            factor. The top latent has at least 2 pixels with reflect padding,
+            and an even YX size when inference parameters are cropped to even
+            sizes.
+        """
+        min_latent = 2 if self.stochastic_padding_mode == "reflect" else 1
+        factors = self._downsampling_factors()
+        padded = []
+        for axis, (length, factor) in enumerate(zip(size, factors, strict=True)):
+            n_latent = max((int(length) - 1) // factor + 1, min_latent)
+            # inference parameters are cropped to even sizes in YX
+            if self.crop_q_to_even and axis >= len(size) - 2 and n_latent > 1:
+                n_latent += n_latent % 2
+            padded.append(n_latent * factor)
+        return padded
+
     def get_top_prior_param_shape(self, n_imgs: int = 1) -> tuple[int, ...]:
         """Compute the shape of the top-layer prior parameter tensor.
+
+        When ``spatial_pad`` is ``multiple_of_downsample``, each spatial axis
+        is the padded image size divided by that axis's total downsampling
+        factor.
 
         Parameters
         ----------
@@ -1014,6 +1163,17 @@ class LVAE(nn.Module):
         tuple[int, ...]
             The shape of the top prior parameter tensor (mean and log-variance stacked).
         """
+        if self.spatial_pad == "multiple_of_downsample":
+            factors = self._downsampling_factors()
+            padded = self._padded_spatial_size(self.image_size)
+            spatial = [
+                size // factor for size, factor in zip(padded, factors, strict=True)
+            ]
+            if self.downsampling is None and not (
+                self._model_3D_depth > 1 and self._decoder_mode_3D
+            ):
+                spatial = spatial[-2:]
+            return (n_imgs, self.z_dims[-1] * 2, *spatial)
         if self.downsampling is not None:
             mu_logvar = self.z_dims[-1] * 2
             return (n_imgs, mu_logvar, *self._encoder_top_spatial_size())

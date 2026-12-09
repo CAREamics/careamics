@@ -110,6 +110,27 @@ class LVAEConfig(ArchitectureConfig):
     """Upper clip on the log-variance, or on the softplus input when ``latent_std``
     is ``softplus``. ``None`` disables the clip."""
 
+    in_channels: int = Field(default=1, ge=1)
+    """Number of input channels."""
+
+    encoder_conv_padding_mode: Literal["zeros", "replicate"] = "zeros"
+    """``padding_mode`` of the first bottom-up convolution."""
+
+    decoder_head: Literal["res_k3", "conv1x1"] = "res_k3"
+    """Output head. ``res_k3`` is the residual stack and a kernel-3 projection.
+    ``conv1x1`` is one kernel-1 convolution to ``output_channels``."""
+
+    spatial_pad: Literal["none", "multiple_of_downsample"] = "none"
+    """Input padding. ``multiple_of_downsample`` pads each spatial axis to a
+    multiple of that axis's total downsampling factor, then crops the output back
+    to the input size. The top latent keeps at least 2 pixels with reflect
+    stochastic padding, and an even YX size with ``crop_q_to_even``."""
+
+    checkpointed: bool = False
+    """When True, even-indexed bottom-up and top-down layers are activation
+    checkpointed. In training, their batch normalization statistics are then
+    updated twice per step."""
+
     @field_validator("input_shape")
     @classmethod
     def validate_input_shape(cls, input_shape: list) -> list:
@@ -218,11 +239,11 @@ class LVAEConfig(ArchitectureConfig):
             ``resample_each_block`` is True. If ``downsampling`` is set and its
             length is not the number of layers, an entry does not have one value
             per spatial axis, a value is negative, ``multiscale_count`` is above 1,
-            the encoder and decoder have a different number of spatial axes,
+            the encoder and decoder have a different number of spatial axes, or
             ``resample_each_block`` is used with different encoder and decoder
-            block counts, the input shape is not divisible by the total
-            downsampling, or, with ``crop_q_to_even``, the top latent has an odd
-            YX size above 1.
+            block counts. Without ``spatial_pad``, also if the input shape is not
+            divisible by the total downsampling or, with ``crop_q_to_even``, the top
+            latent has an odd YX size above 1.
         """
         if self.downsampling is None:
             if any(s < 64 for s in self.input_shape[-2:]):
@@ -268,6 +289,8 @@ class LVAEConfig(ArchitectureConfig):
             2 ** (repeats * sum(layer[axis] for layer in self.downsampling))
             for axis in range(n_dims)
         ]
+        if self.spatial_pad != "none":
+            return self
         if any(
             size % factor
             for size, factor in zip(self.input_shape, factors, strict=True)
@@ -286,6 +309,32 @@ class LVAEConfig(ArchitectureConfig):
                 f"Input shape {self.input_shape} gives a top latent of size {top}, "
                 f"whose YX sizes must be 1 or even."
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_head_and_channels(self: Self) -> Self:
+        """Validate the decoder head, the input channels and the padding.
+
+        Returns
+        -------
+        Self
+            The validated configuration.
+
+        Raises
+        ------
+        ValueError
+            If ``decoder_head`` is ``conv1x1`` and ``predict_logvar`` is True, if
+            ``in_channels`` and ``multiscale_count`` are both above 1, or if
+            ``spatial_pad`` is set with ``multiscale_count`` above 1.
+        """
+        if self.decoder_head == "conv1x1" and self.predict_logvar:
+            raise ValueError(
+                "`decoder_head='conv1x1'` requires `predict_logvar=False`."
+            )
+        if self.in_channels > 1 and self.multiscale_count > 1:
+            raise ValueError("Lateral context requires `in_channels=1`.")
+        if self.spatial_pad != "none" and self.multiscale_count > 1:
+            raise ValueError("`spatial_pad` requires `multiscale_count=1`.")
         return self
 
     def set_3D(self, is_3D: bool) -> None:
