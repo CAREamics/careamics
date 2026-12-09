@@ -1221,6 +1221,15 @@ class TopDownLayer(nn.Module):
     merge_type : {"cat", "interleave"}, optional
         How the top-down merge and the skip merger combine their inputs.
         Default is ``"cat"``.
+    latent_std : {"stable_logvar", "softplus"}, optional
+        How the stochastic block turns the second parameter half into a
+        standard deviation. Default is ``"stable_logvar"``.
+    stochastic_padding_mode : {"zeros", "reflect"}, optional
+        Padding mode of the stochastic-block convolutions. Default is
+        ``"zeros"``.
+    crop_q_to_even : bool, optional
+        When True, the stochastic block crops inference parameters to even
+        spatial sizes and crops the prior to that size. Default is True.
     """
 
     def __init__(
@@ -1249,6 +1258,9 @@ class TopDownLayer(nn.Module):
         resample_each_block: bool = False,
         resample_scale: Sequence[int] | None = None,
         merge_type: Literal["cat", "interleave"] = "cat",
+        latent_std: Literal["stable_logvar", "softplus"] = "stable_logvar",
+        stochastic_padding_mode: Literal["zeros", "reflect"] = "zeros",
+        crop_q_to_even: bool = True,
     ):
         """
         Constructor.
@@ -1337,6 +1349,15 @@ class TopDownLayer(nn.Module):
         merge_type : {"cat", "interleave"}, optional
             How the top-down merge and the skip merger combine their inputs.
             Default is ``"cat"``.
+        latent_std : {"stable_logvar", "softplus"}, optional
+            How the stochastic block turns the second parameter half into a
+            standard deviation. Default is ``"stable_logvar"``.
+        stochastic_padding_mode : {"zeros", "reflect"}, optional
+            Padding mode of the stochastic-block convolutions. Default is
+            ``"zeros"``.
+        crop_q_to_even : bool, optional
+            When True, the stochastic block crops inference parameters to even
+            spatial sizes and crops the prior to that size. Default is True.
         """
         super().__init__()
 
@@ -1398,6 +1419,9 @@ class TopDownLayer(nn.Module):
             vanilla_latent_hw=vanilla_latent_hw,
             use_naive_exponential=stochastic_use_naive_exponential,
             analytical_kl=analytical_kl,
+            latent_std=latent_std,
+            stochastic_padding_mode=stochastic_padding_mode,
+            crop_q_to_even=crop_q_to_even,
         )
 
         if not is_top_layer:
@@ -1447,8 +1471,8 @@ class TopDownLayer(nn.Module):
             The tensor defining the parameters /mu_q and /sigma_q computed during the
             bottom-up deterministic pass at the correspondent hierarchical layer.
         var_clip_max : float, optional
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped. Default is `None`.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``. Default is `None`.
         mask : Union[None, torch.Tensor], optional
             A tensor that is used to mask the sampled latent tensor. Default is `None`.
 
@@ -1564,8 +1588,8 @@ class TopDownLayer(nn.Module):
             Whether to use the uncoditional distribution p(z) to sample latents in
             prediction mode.
         var_clip_max : float
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``.
 
         Returns
         -------

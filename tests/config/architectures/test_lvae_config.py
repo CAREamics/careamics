@@ -122,6 +122,28 @@ def test_merge_and_resample_options():
     assert config.downsampling == [[1, 1], [0, 1]]
 
 
+def test_stochastic_options():
+    """Test that stochastic-block options accept the COSDD values."""
+    config = LVAEConfig(
+        architecture="LVAE",
+        latent_std="softplus",
+        stochastic_padding_mode="reflect",
+        crop_q_to_even=False,
+        var_clip_max=None,
+    )
+
+    assert config.latent_std == "softplus"
+    assert config.stochastic_padding_mode == "reflect"
+    assert config.crop_q_to_even is False
+    assert config.var_clip_max is None
+
+
+def test_latent_std_rejects_invalid():
+    """Test that an unknown latent standard-deviation mode is rejected."""
+    with pytest.raises(ValueError):
+        LVAEConfig(architecture="LVAE", latent_std="clip")
+
+
 def test_merge_type_rejects_invalid():
     """Test that an unknown merge type is rejected."""
     with pytest.raises(ValueError):

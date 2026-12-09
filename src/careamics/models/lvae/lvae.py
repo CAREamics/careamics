@@ -84,6 +84,17 @@ class LVAE(nn.Module):
     downsampling : list of list of int or None, default=None
         Per-layer, per-axis number of halvings of one resampling. ``None``
         resamples each layer once with the convolution strides.
+    latent_std : {"stable_logvar", "softplus"}, default="stable_logvar"
+        How the second half of a latent parameter tensor becomes a standard
+        deviation. ``softplus`` applies softplus and uses the result directly.
+    stochastic_padding_mode : {"zeros", "reflect"}, default="zeros"
+        Padding mode of the stochastic-block convolutions.
+    crop_q_to_even : bool, default=True
+        When True, crop inference parameters to even spatial sizes and crop the
+        prior parameters to that size.
+    var_clip_max : float or None, default=20.0
+        Upper clip on the log-variance, or on the softplus input when
+        ``latent_std`` is ``softplus``. ``None`` disables the clip.
 
     Raises
     ------
@@ -116,6 +127,10 @@ class LVAE(nn.Module):
         resample_type: Literal["strided", "interpolate"] = "strided",
         resample_each_block: bool = False,
         downsampling: list[list[int]] | None = None,
+        latent_std: Literal["stable_logvar", "softplus"] = "stable_logvar",
+        stochastic_padding_mode: Literal["zeros", "reflect"] = "zeros",
+        crop_q_to_even: bool = True,
+        var_clip_max: float | None = 20.0,
     ):
         """Constructor.
 
@@ -176,6 +191,18 @@ class LVAE(nn.Module):
         downsampling : list of list of int or None, default=None
             Per-layer, per-axis number of halvings of one resampling. ``None``
             resamples each layer once with the convolution strides.
+        latent_std : {"stable_logvar", "softplus"}
+            How the second half of a latent parameter tensor becomes a
+            standard deviation. Default is ``stable_logvar``. ``softplus``
+            applies softplus and uses the result directly.
+        stochastic_padding_mode : {"zeros", "reflect"}, default="zeros"
+            Padding mode of the stochastic-block convolutions.
+        crop_q_to_even : bool, default=True
+            When True, crop inference parameters to even spatial sizes and crop
+            the prior parameters to that size.
+        var_clip_max : float or None, default=20.0
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``. ``None`` disables the clip.
         """
         super().__init__()
 
@@ -201,6 +228,9 @@ class LVAE(nn.Module):
         self.downsampling = downsampling
         self.predict_logvar = predict_logvar
         self.analytical_kl = analytical_kl
+        self.latent_std = latent_std
+        self.stochastic_padding_mode = stochastic_padding_mode
+        self.crop_q_to_even = crop_q_to_even
         self.enable_topdown_normalize_factor = enable_topdown_normalize_factor
         self.encoder_first_conv_kernel = encoder_first_conv_kernel
         # -------------------------------------------------------
@@ -214,7 +244,7 @@ class LVAE(nn.Module):
         self.stochastic_skip = True
         self.learn_top_prior = True
         self.mode_pred = False
-        self._var_clip_max = 20
+        self._var_clip_max = var_clip_max
         self._stochastic_use_naive_exponential = False
 
         # Attributes that handle LC -> Hardcoded
@@ -528,6 +558,9 @@ class LVAE(nn.Module):
                     normalize_latent_factor=normalize_latent_factor,
                     stochastic_use_naive_exponential=self._stochastic_use_naive_exponential,
                     analytical_kl=self.analytical_kl,
+                    latent_std=self.latent_std,
+                    stochastic_padding_mode=self.stochastic_padding_mode,
+                    crop_q_to_even=self.crop_q_to_even,
                     res_block_type=self.res_block_type,
                     gate_nonlin=gate_nonlin,
                     scale_initialisation=self.scale_initialisation,
