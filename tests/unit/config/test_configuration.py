@@ -249,16 +249,26 @@ def test_validate_channels_against_inputs(channels, n_input, exp_error):
 
 
 @pytest.mark.parametrize("algorithm", ["care", "n2n"])
-def test_validate_monitor_metric_with_no_validation(algorithm):
-    """Test that disabling validation raises an error for algorithms monitoring
-    `val_loss`."""
+def test_validate_n_val_patches(algorithm):
+    """Test that `n_val_patches=0` raises an error for algorithms other than N2V."""
     unet_config_dict = unet_config_dict_testing(
         algorithm=algorithm,
         data_kwargs={"n_val_patches": 0},
     )
 
-    with pytest.raises(ValueError, match="No validation data"):
+    with pytest.raises(ValueError, match="`n_val_patches` must be greater than 0"):
         instantiate_config(unet_config_dict)
+
+
+def test_validate_n_val_patches_n2v():
+    """Test that `n_val_patches=0` is accepted for N2V monitoring the training loss."""
+    unet_config_dict = unet_config_dict_testing(
+        algorithm="n2v",
+        algo_kwargs={"monitor_metric": "train_loss"},
+        data_kwargs={"n_val_patches": 0},
+    )
+
+    instantiate_config(unet_config_dict)
 
 
 @pytest.mark.parametrize(
