@@ -93,6 +93,23 @@ class LVAEConfig(ArchitectureConfig):
     """Whether to scale the inference parameters of the i-th top-down layer for depth
     stabilization. Only applied when `z_dims` holds more than 4 entries."""
 
+    latent_std: Literal["stable_logvar", "softplus"] = "stable_logvar"
+    """How the second half of a latent parameter tensor becomes a standard
+    deviation. ``stable_logvar`` uses a stable exponential of the log-variance.
+    ``softplus`` applies softplus and uses the
+    result as the standard deviation."""
+
+    stochastic_padding_mode: Literal["zeros", "reflect"] = "zeros"
+    """``padding_mode`` of the stochastic-block convolutions."""
+
+    crop_q_to_even: bool = True
+    """When True, crop inference parameters to even spatial sizes and crop the
+    prior parameters to that size."""
+
+    var_clip_max: float | None = 20.0
+    """Upper clip on the log-variance, or on the softplus input when ``latent_std``
+    is ``softplus``. ``None`` disables the clip."""
+
     @field_validator("input_shape")
     @classmethod
     def validate_input_shape(cls, input_shape: list) -> list:
@@ -204,7 +221,8 @@ class LVAEConfig(ArchitectureConfig):
             the encoder and decoder have a different number of spatial axes,
             ``resample_each_block`` is used with different encoder and decoder
             block counts, the input shape is not divisible by the total
-            downsampling, or the top latent has an odd YX size above 1.
+            downsampling, or, with ``crop_q_to_even``, the top latent has an odd
+            YX size above 1.
         """
         if self.downsampling is None:
             if any(s < 64 for s in self.input_shape[-2:]):
@@ -263,7 +281,7 @@ class LVAEConfig(ArchitectureConfig):
             for size, factor in zip(self.input_shape, factors, strict=True)
         ]
         # inference parameters are cropped to even sizes in YX
-        if any(size > 1 and size % 2 for size in top[-2:]):
+        if self.crop_q_to_even and any(size > 1 and size % 2 for size in top[-2:]):
             raise ValueError(
                 f"Input shape {self.input_shape} gives a top latent of size {top}, "
                 f"whose YX sizes must be 1 or even."

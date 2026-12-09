@@ -375,6 +375,56 @@ class StableLogVar:
         self._lv = F.center_crop(self._lv, (size, size))
 
 
+class SoftplusStd(StableLogVar):
+    """Standard deviation given by the softplus of a raw scale tensor.
+
+    Parameters
+    ----------
+    raw_std : torch.Tensor
+        The tensor mapped to a standard deviation by softplus.
+    """
+
+    def __init__(self, raw_std: torch.Tensor):
+        """Constructor.
+
+        Parameters
+        ----------
+        raw_std : torch.Tensor
+            The tensor mapped to a standard deviation by softplus.
+        """
+        super().__init__(raw_std, enable_stable=False)
+
+    def get(self) -> torch.Tensor:
+        """Return the log-variance.
+
+        Returns
+        -------
+        torch.Tensor
+            The log-variance tensor.
+        """
+        return 2 * torch.log(self.get_std())
+
+    def get_var(self) -> torch.Tensor:
+        """Compute the variance.
+
+        Returns
+        -------
+        torch.Tensor
+            The variance tensor.
+        """
+        return self.get_std().pow(2)
+
+    def get_std(self) -> torch.Tensor:
+        """Compute the standard deviation.
+
+        Returns
+        -------
+        torch.Tensor
+            The standard-deviation tensor.
+        """
+        return nn.functional.softplus(self._lv)
+
+
 class StableMean:
     """Thin wrapper around a mean tensor exposing stable-distribution helpers.
 
