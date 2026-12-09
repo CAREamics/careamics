@@ -61,13 +61,9 @@ def _model_with_cryocare_constraints(model: UNetConfig) -> UNetConfig:
         "conv_dims": 3,
         "in_channels": 1,
         "num_classes": 1,
-        "depth": 3,
-        "num_channels_init": 16,
-        "residual": True,
         "final_activation": "None",
         "n2v2": False,
         "independent_channels": False,
-        "use_batch_norm": False,
     }
     invalid = {
         name: (getattr(model, name), value)

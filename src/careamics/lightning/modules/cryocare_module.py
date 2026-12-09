@@ -14,7 +14,7 @@ from careamics.config.factories.config_discriminators import (
     instantiate_algorithm_config,
 )
 from careamics.dataset import ImageRegionData
-from careamics.dataset.factory import TrainValData, TrainValSplitData
+from careamics.dataset.factory import TrainValSplitData
 from careamics.lightning.logger import CoLogger
 from careamics.metrics import SIPSNR
 from careamics.models.unet import UNet
@@ -90,17 +90,11 @@ class CryoCAREModule(L.LightningModule):
         )
 
         # TODO add a cryoCARE typing?
-        assert isinstance(datamodule._data, (TrainValData, TrainValSplitData))
+        assert isinstance(datamodule._data, TrainValSplitData)
         if datamodule._data.train_data_target is None:
             raise ValueError(
-                "Training target data must be provided for supervised training."
-            )
-        if (
-            isinstance(datamodule._data, TrainValData)
-            and datamodule._data.val_data_target is None
-        ):
-            raise ValueError(
-                "Validation target data must be provided for supervised training."
+                "A tomogram reconstruction (odd or even angles) must be provided as "
+                "training target data."
             )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
