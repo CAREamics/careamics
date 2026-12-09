@@ -6,7 +6,7 @@ import torch
 from torch import nn
 
 from careamics.config.architectures import LVAEConfig
-from careamics.models.lvae.layers import GateLayer, ResidualBlock
+from careamics.models.lvae.layers import GateLayer, MergeLayer, ResidualBlock
 from careamics.models.model_factory import model_factory
 
 
@@ -592,3 +592,51 @@ def test_scale_initialisation_divides_by_sqrt_channels():
         plain_out = plain(inputs)
         scaled_out = scaled(inputs)
     torch.testing.assert_close(scaled_out, plain_out / channels**0.5)
+
+
+def test_interleave_merge_channel_order():
+    """Interleave merge alternates channels of the two inputs."""
+    merge = MergeLayer(channels=2, dropout=0.0, merge_type="interleave")
+    merge.layer = nn.Identity()
+    first = torch.tensor([1.0, 3.0]).view(1, 2, 1, 1)
+    second = torch.tensor([2.0, 4.0]).view(1, 2, 1, 1)
+    merged = merge(first, second)
+    expected = torch.tensor([1.0, 2.0, 3.0, 4.0]).view(1, 4, 1, 1)
+    torch.testing.assert_close(merged, expected)
+
+
+def test_interpolate_downsampling_keeps_spatial_size():
+    """Interpolate resampling with a downsampling matrix returns the input size."""
+    spatial = (64, 64)
+    config = LVAEConfig(
+        architecture="LVAE",
+        input_shape=spatial,
+        n_filters=8,
+        z_dims=[8, 8],
+        resample_type="interpolate",
+        resample_each_block=True,
+        downsampling=[[1, 1], [0, 1]],
+    )
+    model = model_factory(config)
+    model.eval()
+    inputs = torch.zeros(1, 1, *spatial)
+    with torch.no_grad():
+        output, _td_data = model(inputs)
+    assert output.shape[2:] == spatial
+
+
+def test_downsampling_non_square_input():
+    """A downsampling matrix accepts a non-square input and returns its size."""
+    spatial = (32, 64)
+    config = LVAEConfig(
+        architecture="LVAE",
+        input_shape=spatial,
+        n_filters=8,
+        z_dims=[8, 8],
+        downsampling=[[1, 1], [1, 1]],
+    )
+    model = model_factory(config)
+    model.eval()
+    with torch.no_grad():
+        output, _td_data = model(torch.zeros(1, 1, *spatial))
+    assert output.shape[2:] == spatial

@@ -71,6 +71,19 @@ class LVAE(nn.Module):
     scale_initialisation : bool, default=False
         For ``bacbac``, divide the residual output by the square root of the
         channel count when True.
+    merge_type : {"cat", "interleave"}, default="cat"
+        How a top-down merge combines its inputs. ``interleave`` alternates
+        their channels.
+    resample_type : {"strided", "interpolate"}, default="strided"
+        Resampling operator. ``interpolate`` upsamples by interpolation and a
+        1x1 convolution.
+    resample_each_block : bool, default=False
+        When True, every residual block in a layer resamples by the layer's
+        ``downsampling``. When False, only the first blocks resample, counted
+        down.
+    downsampling : list of list of int or None, default=None
+        Per-layer, per-axis number of halvings of one resampling. ``None``
+        resamples each layer once with the convolution strides.
 
     Raises
     ------
@@ -99,6 +112,10 @@ class LVAE(nn.Module):
         gate_nonlinearity: str | None = None,
         res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
         scale_initialisation: bool = False,
+        merge_type: Literal["cat", "interleave"] = "cat",
+        resample_type: Literal["strided", "interpolate"] = "strided",
+        resample_each_block: bool = False,
+        downsampling: list[list[int]] | None = None,
     ):
         """Constructor.
 
@@ -146,6 +163,19 @@ class LVAE(nn.Module):
         scale_initialisation : bool, default=False
             For ``bacbac``, divide the residual output by the square root of the
             channel count when True.
+        merge_type : {"cat", "interleave"}, default="cat"
+            How a top-down merge combines its inputs. ``interleave`` alternates
+            their channels.
+        resample_type : {"strided", "interpolate"}, default="strided"
+            Resampling operator. ``interpolate`` upsamples by interpolation and a
+            1x1 convolution.
+        resample_each_block : bool, default=False
+            When True, every residual block in a layer resamples by the layer's
+            ``downsampling``. When False, only the first blocks resample,
+            counted down.
+        downsampling : list of list of int or None, default=None
+            Per-layer, per-axis number of halvings of one resampling. ``None``
+            resamples each layer once with the convolution strides.
         """
         super().__init__()
 
@@ -165,6 +195,10 @@ class LVAE(nn.Module):
         self.gate_nonlinearity = gate_nonlinearity
         self.res_block_type = res_block_type
         self.scale_initialisation = scale_initialisation
+        self.merge_type = merge_type
+        self.resample_type = resample_type
+        self.resample_each_block = resample_each_block
+        self.downsampling = downsampling
         self.predict_logvar = predict_logvar
         self.analytical_kl = analytical_kl
         self.enable_topdown_normalize_factor = enable_topdown_normalize_factor
@@ -227,7 +261,13 @@ class LVAE(nn.Module):
 
         # -------------------------------------------------------
         # Calculate the downsampling happening in the network
-        self.downsample = [1] * self.n_layers
+        if self.downsampling is None:
+            self.downsample = [1] * self.n_layers
+        else:
+            self.downsample = [
+                1 if self.resample_each_block or any(step > 0 for step in layer) else 0
+                for layer in self.downsampling
+            ]
         self.overall_downscale_factor = np.power(2, sum(self.downsample))
         if not self.no_initial_downscaling:  # by default do another downscaling
             self.overall_downscale_factor *= 2
@@ -412,6 +452,9 @@ class LVAE(nn.Module):
                     res_block_type=self.res_block_type,
                     gate_nonlin=gate_nonlin,
                     scale_initialisation=self.scale_initialisation,
+                    resample_type=self.resample_type,
+                    resample_each_block=self.resample_each_block,
+                    resample_scale=self._layer_resample_scale(i),
                 )
             )
 
@@ -488,6 +531,10 @@ class LVAE(nn.Module):
                     res_block_type=self.res_block_type,
                     gate_nonlin=gate_nonlin,
                     scale_initialisation=self.scale_initialisation,
+                    resample_type=self.resample_type,
+                    resample_each_block=self.resample_each_block,
+                    resample_scale=self._layer_resample_scale(i),
+                    merge_type=self.merge_type,
                 )
             )
         return top_down_layers
@@ -864,8 +911,15 @@ class LVAE(nn.Module):
         Returns
         -------
         int
-            The spatial size (height, equal to width) of the latent at that level.
+            The spatial size of the latent at that level, along the last axis when
+            ``downsampling`` is set, otherwise the height (equal to the width).
         """
+        if self.downsampling is not None:
+            size = int(self.image_size[-1])
+            repeats = self.encoder_blocks_per_layer if self.resample_each_block else 1
+            for layer in self.downsampling[: level_idx + 1]:
+                size //= 2 ** (layer[-1] * repeats)
+            return size
         actual_downsampling = level_idx + 1
         dwnsc = 2**actual_downsampling
         sz = self.get_padded_size(self.image_size)
@@ -873,6 +927,46 @@ class LVAE(nn.Module):
         w = sz[1] // dwnsc
         assert h == w
         return h
+
+    def _layer_resample_scale(self, index: int) -> list[int] | None:
+        """Return the per-axis resampling factor of one layer.
+
+        Parameters
+        ----------
+        index : int
+            Layer index. 0 is the bottom layer.
+
+        Returns
+        -------
+        list of int or None
+            ``2**n`` on each spatial axis, or ``None`` when ``downsampling`` is
+            unset.
+        """
+        if self.downsampling is None:
+            return None
+        return [2**step for step in self.downsampling[index]]
+
+    def _encoder_top_spatial_size(self) -> tuple[int, ...]:
+        """Return the spatial size of the top bottom-up tensor.
+
+        Returns
+        -------
+        tuple of int
+            Spatial size after every encoder layer's resampling.
+        """
+        spatial = [int(size) for size in self.image_size]
+        for index in range(self.n_layers):
+            scale = self._layer_resample_scale(index)
+            if scale is None:
+                continue
+            if self.resample_each_block:
+                times = self.encoder_blocks_per_layer
+            else:
+                times = self.downsample[index]
+            for _ in range(times):
+                for axis, factor in enumerate(scale):
+                    spatial[axis] //= factor
+        return tuple(spatial)
 
     def get_top_prior_param_shape(self, n_imgs: int = 1) -> tuple[int, ...]:
         """Compute the shape of the top-layer prior parameter tensor.
@@ -887,6 +981,9 @@ class LVAE(nn.Module):
         tuple[int, ...]
             The shape of the top prior parameter tensor (mean and log-variance stacked).
         """
+        if self.downsampling is not None:
+            mu_logvar = self.z_dims[-1] * 2
+            return (n_imgs, mu_logvar, *self._encoder_top_spatial_size())
         # Compute the total downscaling performed in the Encoder
         if self.multiscale_decoder_retain_spatial_dims is False:
             dwnsc = self.overall_downscale_factor
