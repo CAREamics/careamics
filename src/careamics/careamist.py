@@ -268,9 +268,9 @@ class CAREamist:
 
         # TODO from py312 we can do `datatype in SupportedWriteType`
         return (
-            data_type
-            if data_type in {"tiff", "zarr", "mrc"}
-            else SupportedWriteType.TIFF.value
+            SupportedWriteType(data_type).value
+            if data_type in list(SupportedWriteType)
+            else "tiff"
         )
 
     @staticmethod
