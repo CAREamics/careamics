@@ -6,6 +6,24 @@ from enum import StrEnum
 from typing import Union
 
 
+class SupportedWriteType(StrEnum):
+    """Supported data types.
+
+    Attributes
+    ----------
+    TIFF : str
+        TIFF image data.
+    ZARR : str
+        Zarr data.
+    MRC : str
+        MRC data.
+    """
+
+    TIFF = "tiff"
+    ZARR = "zarr"
+    MRC = "mrc"
+
+
 class SupportedData(StrEnum):
     """Supported data types.
 
@@ -19,6 +37,8 @@ class SupportedData(StrEnum):
         CZI image data.
     ZARR : str
         Zarr data.
+    MRC : str
+        MRC data.
     CUSTOM : str
         Custom data.
     """
@@ -87,6 +107,8 @@ class SupportedData(StrEnum):
             return "*.zarr"
         elif data_type == cls.CZI:
             return "*.czi"
+        elif data_type == cls.MRC:
+            return "*.mrc"
         elif data_type == cls.CUSTOM:
             return "*.*"
         else:
@@ -115,6 +137,8 @@ class SupportedData(StrEnum):
             return ".czi"
         elif data_type == cls.ZARR:
             return ".zarr"
+        elif data_type == cls.MRC:
+            return ".mrc"
         elif data_type == cls.CUSTOM:
             # TODO: improve this message
             raise NotImplementedError("Custom extensions have to be passed elsewhere.")

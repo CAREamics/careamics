@@ -18,13 +18,14 @@ __all__ = [
     "SupportedScheduler",
     "SupportedStructAxis",
     "SupportedTransform",
+    "SupportedWriteType",
 ]
 
 
 from .supported_activations import SupportedActivation
 from .supported_algorithms import SupportedAlgorithm
 from .supported_architectures import SupportedArchitecture
-from .supported_data import SupportedData
+from .supported_data import SupportedData, SupportedWriteType
 from .supported_loggers import SupportedLogger
 from .supported_losses import SupportedLoss
 from .supported_normalization import SupportedNormalization
