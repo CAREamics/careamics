@@ -254,6 +254,38 @@ class Configuration(BaseModel, Generic[AlgorithmConfig]):
 
         return self
 
+    @model_validator(mode="after")
+    def validate_n_val_patches(self: Self) -> Self:
+        """
+        Validate that `n_val_patches` is greater than 0 for algorithms other than N2V.
+
+        Only Noise2Void supports training without validation data.
+
+        Returns
+        -------
+        Self
+            Validated configuration.
+
+        Raises
+        ------
+        ValueError
+            If `n_val_patches` is 0 and the algorithm is not Noise2Void.
+        """
+        if (
+            self.data_config.mode == "training"
+            and self.data_config.n_val_patches == 0
+            and self.algorithm_config.algorithm != "n2v"
+        ):
+            raise ValueError(
+                f"`n_val_patches` must be greater than 0 for "
+                f"{self.get_algorithm_friendly_name()}, only Noise2Void supports "
+                f"training without validation data. Note that `n_val_patches` is "
+                f"ignored if passing validation data, in which case keep the default "
+                f"value."
+            )
+
+        return self
+
     @field_validator("training_config", mode="after")
     @classmethod
     def warn_checkpointing_params(
