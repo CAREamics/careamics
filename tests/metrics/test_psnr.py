@@ -8,9 +8,15 @@ from torchmetrics.image import PeakSignalNoiseRatio
 from careamics.metrics import (
     SIPSNR,
     SampleSIPSNR,
+    range_invariant_psnr,
 )
 from careamics.metrics.metrics import scale_invariant_psnr
 from careamics.metrics.psnr import _normalise_range
+
+# `scale_invariant_psnr` is deprecated but used as reference implementation
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:scale_invariant_psnr is deprecated:DeprecationWarning"
+)
 
 
 def create_toy_data(shape):
@@ -467,3 +473,73 @@ def test_torchmetrics_collection():
     assert "loc_sipsnr" in results
     assert "glob_psnr" in results
     assert "sample_psnr" in results
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        (1, 1, 64, 64),
+        (3, 2, 64, 64),
+        (2, 2, 8, 64, 64),
+    ],
+)
+def test_range_invariant_psnr_matches_sample_sipsnr(shape):
+    """Test that the per-sample values average to the SampleSIPSNR metric."""
+    gts, preds = create_toy_data(shape)
+
+    values = range_invariant_psnr(preds, gts)
+    assert values.shape == shape[:2]
+
+    for ch in range(shape[1]):
+        metric = SampleSIPSNR(n_channels=shape[1], output_channel=ch)
+        metric.update(preds, gts)
+        np.testing.assert_allclose(
+            values[:, ch].mean(), metric.compute().item(), rtol=1e-5
+        )
+
+
+def test_range_invariant_psnr_matches_scale_invariant_psnr():
+    """Test equality with the reference implementation on single channel images."""
+    shape = (3, 2, 64, 64)
+    gts, preds = create_toy_data(shape)
+
+    values = range_invariant_psnr(preds.numpy(), gts.numpy())
+
+    for b in range(shape[0]):
+        for ch in range(shape[1]):
+            expected = scale_invariant_psnr(gts[b, ch].numpy(), preds[b, ch].numpy())
+            np.testing.assert_allclose(values[b, ch], expected, atol=1e-4)
+
+
+def test_range_invariant_psnr_affine_invariance():
+    """Test that offsets and scalings of the prediction do not change the PSNR."""
+    gts, preds = create_toy_data((2, 2, 64, 64))
+
+    values = range_invariant_psnr(preds, gts)
+    values_affine = range_invariant_psnr(3.5 * preds + 20, gts)
+
+    np.testing.assert_allclose(values, values_affine, atol=1e-3)
+
+
+def test_range_invariant_psnr_integer_inputs():
+    """Test that integer inputs are cast to floats."""
+    gts, preds = create_toy_data((2, 1, 64, 64))
+
+    values = range_invariant_psnr(preds.numpy().astype(np.uint16), gts.numpy())
+
+    assert values.dtype == np.float32
+    assert np.all(np.isfinite(values))
+
+
+@pytest.mark.parametrize(
+    "pred_shape, gt_shape",
+    [
+        ((2, 1, 64, 64), (2, 1, 64, 32)),
+        ((64, 64), (64, 64)),
+        ((1, 64, 64), (1, 64, 64)),
+    ],
+)
+def test_range_invariant_psnr_invalid_shapes(pred_shape, gt_shape):
+    """Test that an error is raised for mismatched or wrongly sized inputs."""
+    with pytest.raises(ValueError):
+        range_invariant_psnr(np.ones(pred_shape), np.ones(gt_shape))

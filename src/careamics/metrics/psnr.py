@@ -1,8 +1,9 @@
-"""PSNR metrics compatible with torchmetrics."""
+"""PSNR metrics, as functions and as torchmetrics metrics."""
 
 from typing import Any
 
 import torch
+from numpy.typing import NDArray
 from torch import Tensor, tensor
 from torchmetrics import Metric
 
@@ -11,14 +12,129 @@ from torchmetrics import Metric
 # ignore that implementation since NaNs should not be present in the model, being a sign
 # of a more fundamental issue with the training.
 
-# Note: SampleSIPSNR is closer to the implementation `scale_invariant_psnr` (per-sample
-# data range). Default PSNR is SIPSNR, which uses a global data range accumulated over
-# batches, which should be more stable and less sensitive to patch to patch variations.
+# Note: SampleSIPSNR and `range_invariant_psnr` match the range-invariant PSNR used for
+# the MicroSplit paper results (per-sample data range). The MicroSplit paper text
+# describes a PSNR with a 0.1-99.9 percentile data range, but the published numbers were
+# computed with the full target max - min range used here. Default PSNR is SIPSNR, which
+# uses a global data range accumulated over batches, which should be more stable and
+# less sensitive to patch to patch variations, but gives higher values.
 
 # Note: Running PSNR, and probably SI-PSNR even more, can lead to very different results
 # between patches and whole images, so users should be warned.
 
 # TODO add plot function? see torchmetrics docs
+
+
+def range_invariant_psnr(
+    prediction: NDArray | Tensor, target: NDArray | Tensor
+) -> NDArray:
+    """Compute the range-invariant PSNR of each sample and channel.
+
+    The prediction is zero-meaned and rescaled by the least-squares factor that best
+    matches the zero-mean target, making the metric invariant to offsets and scalings
+    of the prediction. The data range is the target's max - min, computed for each
+    sample and channel.
+
+    This is the PSNR used for the results reported in the MicroSplit paper, and it is
+    equal to the per-sample values averaged by `SampleSIPSNR`. Metrics are computed on
+    the arrays as passed, so evaluating patches gives different values than evaluating
+    whole images.
+
+    Parameters
+    ----------
+    prediction : numpy.ndarray or torch.Tensor
+        Predicted images of shape (B, C, (Z), Y, X).
+    target : numpy.ndarray or torch.Tensor
+        Ground truth images of shape (B, C, (Z), Y, X).
+
+    Returns
+    -------
+    numpy.ndarray
+        PSNR values of shape (B, C).
+    """
+    prediction_tensor, target_tensor = _to_float_tensors(prediction, target)
+    with torch.no_grad():
+        psnr = _sample_psnr(prediction_tensor, target_tensor, use_scale_invariance=True)
+    return psnr.cpu().numpy()
+
+
+def _sample_psnr(preds: Tensor, target: Tensor, use_scale_invariance: bool) -> Tensor:
+    """Compute the PSNR of each sample and channel using its own data range.
+
+    Parameters
+    ----------
+    preds : torch.Tensor
+        Predicted images of shape (B, C, (Z), Y, X).
+    target : torch.Tensor
+        Ground truth images of shape (B, C, (Z), Y, X).
+    use_scale_invariance : bool
+        Whether to rescale the prediction to the target range before computing the
+        PSNR.
+
+    Returns
+    -------
+    torch.Tensor
+        PSNR values of shape (B, C).
+    """
+    eps = torch.finfo(torch.float32).eps
+    dims = tuple(range(2, len(target.shape)))
+
+    # The original `scale_invariant_psnr` also divides the target and the data range
+    # by the target std, which cancels out.
+    data_range = torch.amax(target, dim=dims) - torch.amin(target, dim=dims) + eps
+
+    if use_scale_invariance:
+        target, preds = _normalise_range(target, preds)
+
+    mse = torch.mean((target - preds) ** 2 + eps, dim=dims)
+    return 10 * torch.log10(data_range**2 / mse)
+
+
+def _to_float_tensors(
+    prediction: NDArray | Tensor, target: NDArray | Tensor
+) -> tuple[Tensor, Tensor]:
+    """Validate prediction and target shapes and convert them to float tensors.
+
+    Non floating point inputs are cast to float32.
+
+    Parameters
+    ----------
+    prediction : numpy.ndarray or torch.Tensor
+        Predicted images of shape (B, C, (Z), Y, X).
+    target : numpy.ndarray or torch.Tensor
+        Ground truth images of shape (B, C, (Z), Y, X).
+
+    Returns
+    -------
+    torch.Tensor
+        Prediction tensor.
+    torch.Tensor
+        Target tensor.
+
+    Raises
+    ------
+    ValueError
+        If the shapes differ or do not have 4 or 5 dimensions.
+    """
+    tensors = []
+    for array in (prediction, target):
+        tensor_ = array if isinstance(array, Tensor) else torch.as_tensor(array)
+        if not torch.is_floating_point(tensor_):
+            tensor_ = tensor_.to(torch.float32)
+        tensors.append(tensor_)
+    prediction_tensor, target_tensor = tensors
+
+    if prediction_tensor.shape != target_tensor.shape:
+        raise ValueError(
+            f"Prediction and target must have the same shape, got "
+            f"{tuple(prediction_tensor.shape)} and {tuple(target_tensor.shape)}."
+        )
+    if target_tensor.ndim not in (4, 5):
+        raise ValueError(
+            f"Inputs must have 4 or 5 dimensions (B, C, (Z), Y, X), got shape "
+            f"{tuple(target_tensor.shape)}."
+        )
+    return prediction_tensor, target_tensor
 
 
 def _normalise_range(gt: Tensor, pred: Tensor) -> tuple[Tensor, Tensor]:
@@ -75,8 +191,9 @@ class SIPSNR(Metric):
 
     Adapted from juglab/ScaleInvPSNR, this version of PSNR rescales the predictions and
     ground truth to have similar range, then computes the PSNR using a global data range
-    accumulated over all batches. For a scale-invariant version of PSNR with per-sample
-    data range, see `SampleSIPSNR`.
+    accumulated over all batches. Values are therefore not comparable to the
+    range-invariant PSNR reported in the MicroSplit paper; for a scale-invariant version
+    of PSNR with per-sample data range, see `SampleSIPSNR` and `range_invariant_psnr`.
 
     Scale invariance can be turned off using `use_scale_invariance=False`, in which case
     the metric is equivalent to `torchmetrics.image.PeakSignalNoiseRatio`, with
@@ -236,7 +353,8 @@ class SampleSIPSNR(Metric):
 
     Adapted from juglab/ScaleInvPSNR, this version of PSNR rescales the predictions and
     ground truth to have similar range, then computes the PSNR using each patch's data
-    range.
+    range. The metric is the average of the per-sample values returned by
+    `range_invariant_psnr`.
 
     Scale invariance can be turned off using `use_scale_invariance=False`, in which case
     the metric is equivalent to `torchmetrics.image.PeakSignalNoiseRatio`, with
@@ -294,7 +412,6 @@ class SampleSIPSNR(Metric):
         """
         super().__init__(**kwargs)
 
-        self.eps = torch.finfo(torch.float32).eps
         self.output_channel = output_channel
         self.use_scale_invariance = use_scale_invariance
 
@@ -328,32 +445,10 @@ class SampleSIPSNR(Metric):
         target : Tensor
             Ground truth images tensor of shape (B, C, (Z), Y, X).
         """
-        batch_size = target.shape[0]
-        shape = target.shape
-        dims = tuple(range(2, len(shape)))
+        psnr = _sample_psnr(preds, target, self.use_scale_invariance)
 
-        # compute min/max of the batches and channels
-        batch_min = torch.amin(target, dim=dims)
-        batch_max = torch.amax(target, dim=dims)
-        data_range = batch_max - batch_min + self.eps
-        # implementation note: in the original function (`scale_invariant_psnr`), the
-        # `data_range` is divided by `np.std(gt)`. This mathematically cancels out with
-        # the scaling applied directly to `gt` (`_zero_mean(gt) / np.std(gt)`).
-
-        # normalize range of gt and prediction
-        if self.use_scale_invariance:
-            tar_rescaled, pred_rescaled = _normalise_range(target, preds)
-        else:
-            tar_rescaled, pred_rescaled = target, preds
-
-        # compute mse
-        mse = torch.mean((tar_rescaled - pred_rescaled) ** 2 + self.eps, dim=dims)
-
-        # update states
-        self.psnr_sum: torch.Tensor = self.psnr_sum + torch.sum(
-            10 * torch.log10(data_range**2 / mse), dim=0
-        )
-        self.total: torch.Tensor = self.total + batch_size
+        self.psnr_sum: torch.Tensor = self.psnr_sum + torch.sum(psnr, dim=0)
+        self.total: torch.Tensor = self.total + target.shape[0]
 
     def compute(self) -> Tensor:
         """Compute the final metric value.

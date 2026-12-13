@@ -1,9 +1,6 @@
-"""
-Metrics submodule.
+"""Deprecated NumPy metrics, replaced by the functions in `careamics.metrics`."""
 
-This module contains various metrics and a metrics tracking class.
-"""
-
+import warnings
 from collections.abc import Callable
 from typing import Union
 
@@ -12,8 +9,13 @@ import torch
 from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 from torchmetrics.image import MultiScaleStructuralSimilarityIndexMeasure
 
+from careamics.utils.deprecation import deprecated
 
-# TODO clean up the metrics when we will be rebuilding all notebooks
+
+@deprecated(
+    "use `careamics.metrics.range_invariant_psnr` and "
+    "`careamics.metrics.mean_and_standard_error`."
+)
 def avg_range_invariant_psnr(
     pred: np.ndarray,
     target: np.ndarray,
@@ -34,10 +36,11 @@ def avg_range_invariant_psnr(
     """
     psnr_arr = []
     for i in range(pred.shape[0]):
-        psnr_arr.append(scale_invariant_psnr(pred[i], target[i]))
+        psnr_arr.append(_scale_invariant_psnr(target[i], pred[i]))
     return np.mean(psnr_arr)
 
 
+@deprecated("use `skimage.metrics.peak_signal_noise_ratio`.")
 def psnr(gt: np.ndarray, pred: np.ndarray, data_range: float) -> float:
     """
     Peak Signal to Noise Ratio.
@@ -126,6 +129,10 @@ def _fix(
     return _fix_range(gt_, _zero_mean(x))
 
 
+@deprecated(
+    "use `careamics.metrics.range_invariant_psnr`, which computes the metric for each"
+    " channel separately."
+)
 def scale_invariant_psnr(
     gt: np.ndarray, pred: np.ndarray
 ) -> Union[float, torch.tensor]:
@@ -144,9 +151,30 @@ def scale_invariant_psnr(
     Union[float, torch.tensor]
         Scale invariant PSNR value.
     """
+    return _scale_invariant_psnr(gt, pred)
+
+
+def _scale_invariant_psnr(gt: np.ndarray, pred: np.ndarray) -> float:
+    """
+    Scale invariant PSNR.
+
+    Parameters
+    ----------
+    gt : np.ndarray
+        Ground truth image.
+    pred : np.ndarray
+        Predicted image.
+
+    Returns
+    -------
+    float
+        Scale invariant PSNR value.
+    """
     range_parameter = (np.max(gt) - np.min(gt)) / np.std(gt)
     gt_ = _zero_mean(gt) / np.std(gt)
-    return psnr(_zero_mean(gt_), _fix(gt_, pred), range_parameter)
+    return peak_signal_noise_ratio(
+        _zero_mean(gt_), _fix(gt_, pred), data_range=range_parameter
+    )
 
 
 class RunningPSNR:
@@ -169,6 +197,11 @@ class RunningPSNR:
 
     def __init__(self):
         """Constructor."""
+        warnings.warn(
+            "RunningPSNR is deprecated: use `careamics.metrics.SIPSNR`.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.N = None
         self.mse_sum = None
         self.max = self.min = None
@@ -260,6 +293,10 @@ def _range_invariant_multiscale_ssim(
     return ms_ssim(torch.Tensor(pred_[:, None]), torch.Tensor(gt_[:, None])).item()
 
 
+@deprecated(
+    "use `careamics.metrics.ms_ssim`, which computes the metric for each image "
+    "separately."
+)
 def multiscale_ssim(
     gt_: Union[np.ndarray, torch.Tensor],
     pred_: Union[np.ndarray, torch.Tensor],
@@ -330,6 +367,10 @@ def _avg_psnr(target: np.ndarray, prediction: np.ndarray, psnr_fn: Callable) -> 
     )
 
 
+@deprecated(
+    "use `careamics.metrics.range_invariant_psnr` and "
+    "`careamics.metrics.mean_and_standard_error`."
+)
 def avg_range_inv_psnr(target: np.ndarray, prediction: np.ndarray) -> float:
     """Compute the average range-invariant PSNR over a batch of images.
 
@@ -345,9 +386,12 @@ def avg_range_inv_psnr(target: np.ndarray, prediction: np.ndarray) -> float:
     float
         Average range-invariant PSNR value over the batch.
     """
-    return _avg_psnr(target, prediction, scale_invariant_psnr)
+    return _avg_psnr(target, prediction, _scale_invariant_psnr)
 
 
+@deprecated(
+    "use `skimage.metrics.peak_signal_noise_ratio` with an explicit `data_range`."
+)
 def avg_psnr(target: np.ndarray, prediction: np.ndarray) -> float:
     """Compute the average PSNR over a batch of images.
 
@@ -366,6 +410,9 @@ def avg_psnr(target: np.ndarray, prediction: np.ndarray) -> float:
     return _avg_psnr(target, prediction, psnr)
 
 
+@deprecated(
+    "use `careamics.metrics.ssim` and `careamics.metrics.mean_and_standard_error`."
+)
 def avg_ssim(
     target: Union[np.ndarray, torch.Tensor], prediction: Union[np.ndarray, torch.Tensor]
 ) -> tuple[float, float]:

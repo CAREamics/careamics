@@ -3,11 +3,17 @@ import pytest
 import torch
 
 from careamics.metrics.metrics import (
+    RunningPSNR,
     _zero_mean,
+    avg_range_inv_psnr,
+    avg_range_invariant_psnr,
+    avg_ssim,
     multiscale_ssim,
     psnr,
     scale_invariant_psnr,
 )
+
+pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
 # TODO: add missing test cases
 # - `psnr` result
@@ -70,3 +76,35 @@ def test_multiscale_ssim(type_: str, num_ch: int):
     mssim = multiscale_ssim(gt, pred, range_invariant=False)
     assert len(rinv_mssim) == num_ch
     assert len(mssim) == num_ch
+
+
+IMAGES = np.random.default_rng(42).random((2, 1, 16, 16))
+
+
+@pytest.mark.filterwarnings("default::DeprecationWarning")
+@pytest.mark.parametrize(
+    "func, args",
+    [
+        (scale_invariant_psnr, (IMAGES[0, 0], IMAGES[1, 0])),
+        (psnr, (IMAGES[0, 0], IMAGES[1, 0], 1.0)),
+        (avg_range_inv_psnr, (IMAGES[0], IMAGES[1])),
+        (avg_range_invariant_psnr, (IMAGES[0], IMAGES[1])),
+        (avg_ssim, (IMAGES[0], IMAGES[1])),
+        (RunningPSNR, ()),
+    ],
+)
+def test_deprecation_warning(func, args):
+    with pytest.warns(DeprecationWarning) as record:
+        func(*args)
+    assert len(record) == 1
+
+
+def test_avg_range_invariant_psnr_argument_order():
+    rng = np.random.default_rng(42)
+    target = rng.normal(100, 30, size=(3, 32, 32))
+    pred = 0.5 * target + rng.normal(0, 10, size=target.shape)
+
+    expected = np.mean(
+        [scale_invariant_psnr(target[i], pred[i]) for i in range(len(target))]
+    )
+    assert avg_range_invariant_psnr(pred, target) == pytest.approx(expected)
