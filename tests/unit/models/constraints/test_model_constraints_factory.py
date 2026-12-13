@@ -4,6 +4,7 @@ import pytest
 
 from careamics.config.algorithms import (
     CAREAlgorithm,
+    COSDDAlgorithm,
     CryoCAREAlgorithm,
     HDNAlgorithm,
     MicroSplitAlgorithm,
@@ -11,8 +12,10 @@ from careamics.config.algorithms import (
     N2VAlgorithm,
     SegAlgorithm,
 )
+from careamics.config.algorithms.cosdd_algorithm_config import create_cosdd_lvae_config
 from careamics.config.architectures import LVAEConfig, UNetConfig
 from careamics.models.constraints import (
+    COSDDConstraints,
     CryoCAREUNetConstraints,
     LVAEConstraints,
     SegUNetConstraints,
@@ -57,6 +60,14 @@ def test_get_model_constraints_lvae(algorithm):
         algorithm(model=LVAEConfig(architecture="LVAE"))
     )
     assert isinstance(constraints, LVAEConstraints)
+
+
+def test_get_model_constraints_cosdd():
+    """COSDD configs are dispatched to `COSDDConstraints`."""
+    constraints = get_model_constraints(
+        COSDDAlgorithm(model=create_cosdd_lvae_config((64, 64), 1, 8, 2, False))
+    )
+    assert isinstance(constraints, COSDDConstraints)
 
 
 def test_get_model_constraints_unsupported_raises():
