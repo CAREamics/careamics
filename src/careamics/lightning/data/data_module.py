@@ -3,7 +3,7 @@
 import copy
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Literal, TypeVar, overload
+from typing import Any, Literal, TypeVar, cast, overload
 
 import lightning.pytorch as L
 import numpy as np
@@ -390,8 +390,8 @@ class CareamicsDataModule(L.LightningDataModule):
             and checkpoint_specs != self._val_patch_specs
         ):
             logger.warning(
-                "Validation patches differ from the checkpoint. "
-                "The current split is used."
+                "Automatic validation split patches differ from those recorded "
+                "in the checkpoint. The current split is used."
             )
 
     def _sampler(
@@ -438,15 +438,15 @@ class CareamicsDataModule(L.LightningDataModule):
         list of dict
             JSON-safe patch specs with source identifiers per data index.
         """
-        assert self.train_dataset is not None
-        assert self.val_dataset is not None
-        val_patch_constructor = self.val_dataset.patch_constructor
-        assert isinstance(val_patch_constructor, BasicPatchConstr)
-        val_patching = val_patch_constructor.patching_strategy
-        assert isinstance(val_patching, FixedPatching)
-        train_patch_constructor = self.train_dataset.patch_constructor
-        assert isinstance(train_patch_constructor, BasicPatchConstr)
-        image_stacks = train_patch_constructor.input_extractor.image_stacks
+        train_dataset = cast(CareamicsDataset[ImageStack], self.train_dataset)
+        val_dataset = cast(CareamicsDataset[ImageStack], self.val_dataset)
+        val_patching = cast(
+            FixedPatching,
+            cast(BasicPatchConstr, val_dataset.patch_constructor).patching_strategy,
+        )
+        image_stacks = cast(
+            BasicPatchConstr, train_dataset.patch_constructor
+        ).input_extractor.image_stacks
         return [
             {
                 "data_idx": spec["data_idx"],

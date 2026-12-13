@@ -231,14 +231,14 @@ def test_val_patch_specs_resume_warns_on_seed_mismatch(tmp_path, caplog):
         resumed = _resume(
             tmp_path / "mismatch", train_data, seed=99, ckpt_path=ckpt_path
         )
-        assert "Validation patches differ" in caplog.text
+        assert "Automatic validation split patches differ" in caplog.text
         assert resumed.val_patch_specs != original
 
         caplog.clear()
         resumed_same = _resume(
             tmp_path / "same", train_data, seed=42, ckpt_path=ckpt_path
         )
-        assert "Validation patches differ" not in caplog.text
+        assert "Automatic validation split patches differ" not in caplog.text
         assert resumed_same.val_patch_specs == original
     finally:
         module_logger.removeHandler(caplog.handler)
