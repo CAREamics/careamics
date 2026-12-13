@@ -598,6 +598,29 @@ Noise2Void has two parameters that can be set in the configuration: `roi_size` a
 2. The percentage of pixels to mask in each patch during training.
 
 
+## COSDD
+
+COSDD is unsupervised and is used for noise that is correlated along one axis
+(`noise_direction`). Training can be long. Random 90 degree rotations are not
+allowed when `noise_direction` is `"x"` or `"y"`. The patch size sets the
+training size, but prediction works on any size. The direct denoiser
+(`use_direct_denoiser`) makes prediction deterministic and fast.
+
+```python title="Configure COSDD"
+--8<-- "current/configuration_cosdd.py:config_cosdd"
+```
+
+1. Axis along which the noise is correlated.
+
+```python title="Advanced COSDD configuration"
+--8<-- "current/configuration_cosdd.py:adv_config_cosdd"
+```
+
+1. Parameters of the COSDD networks.
+2. Number of batches over which gradients are accumulated.
+3. Stop training after this time.
+
+
 ## PyTorch and Lightning Parameters
 
 Since CAREamics uses PyTorch Lightning under the hood, many of the parameters that can be used to tune the behaviour of the training can be set though our API.
