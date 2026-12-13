@@ -705,10 +705,15 @@ class CAREamist:
 
         if "log_every_n_steps" not in self.config.training_config.trainer_params:
             datamodule.setup("fit")
-            # dataloader length is global until Lightning wraps a distributed sampler
-            n_batches = math.ceil(
-                len(datamodule.train_dataloader()) / self.trainer.world_size
-            )
+            # batch count is global until Lightning wraps a distributed sampler
+            assert datamodule.train_dataset is not None
+            n_samples = len(datamodule.train_dataset)
+            batch_size = datamodule.config.batch_size
+            if datamodule.config.train_dataloader_params.get("drop_last", False):
+                n_batches = n_samples // batch_size
+            else:
+                n_batches = math.ceil(n_samples / batch_size)
+            n_batches = math.ceil(n_batches / self.trainer.world_size)
             limit = self.trainer.limit_train_batches
             if isinstance(limit, int):
                 n_batches = min(n_batches, limit)
