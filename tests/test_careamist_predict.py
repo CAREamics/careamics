@@ -368,6 +368,19 @@ def test_predict_rejects_too_few_predictions(tmp_path: Path, n_predictions: int)
         careamist.predict(random_array((1, 32, 32)), n_predictions=n_predictions)
 
 
+def test_predict_to_disk_rejected_n_predictions_disables_writer(tmp_path: Path):
+    """A rejected sample count leaves prediction writing disabled."""
+    careamist = _n2v_careamist(tmp_path)
+
+    with pytest.raises(ValueError, match="at least 2"):
+        careamist.predict_to_disk(
+            pred_data=random_array((1, 32, 32)),
+            n_predictions=1,
+        )
+
+    assert careamist.prediction_writer.is_enabled is False
+
+
 def test_predict_rejects_sampling_for_deterministic_algorithms(tmp_path: Path):
     """A deterministic algorithm cannot draw several predictions per input."""
     careamist = _n2v_careamist(tmp_path)

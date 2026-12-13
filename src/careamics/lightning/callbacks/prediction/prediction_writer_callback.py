@@ -49,7 +49,7 @@ class PredictionWriterCallback(BasePredictionWriter):
         If writing predictions should be enabled by default.
     uncertainty_write_strategy : WriteStrategy or None, default=None
         A strategy for writing uncertainty estimates. If None, uncertainty is not
-        written.
+        written. Only available for sampling-based models (HDN and MicroSplit).
 
     Attributes
     ----------
@@ -90,7 +90,7 @@ class PredictionWriterCallback(BasePredictionWriter):
             If writing predictions should be enabled by default.
         uncertainty_write_strategy : WriteStrategy or None, default=None
             A strategy for writing uncertainty estimates. If None, uncertainty is not
-            written.
+            written. Only available for sampling-based models (HDN and MicroSplit).
         """
         super().__init__(write_interval="batch")
 
@@ -192,6 +192,7 @@ class PredictionWriterCallback(BasePredictionWriter):
             Additional keyword arguments to pass to `write_func`.
         write_uncertainty : bool, default=False
             If True, also create a strategy that writes uncertainty estimates.
+            Only available for sampling-based models (HDN and MicroSplit).
 
         Raises
         ------
@@ -211,8 +212,8 @@ class PredictionWriterCallback(BasePredictionWriter):
             write_extension=write_extension,
             write_func_kwargs=write_func_kwargs,
         )
-        if write_uncertainty:
-            self.uncertainty_write_strategy = create_write_strategy(
+        self.uncertainty_write_strategy = (
+            create_write_strategy(
                 write_type=write_type,
                 tiled=tiled,
                 write_func=write_func,
@@ -220,8 +221,9 @@ class PredictionWriterCallback(BasePredictionWriter):
                 write_func_kwargs=write_func_kwargs,
                 filename_postfix="_uncertainty",
             )
-        else:
-            self.uncertainty_write_strategy = None
+            if write_uncertainty
+            else None
+        )
 
     def write_on_batch_end(
         self,

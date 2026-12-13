@@ -1367,8 +1367,8 @@ class CAREamist:
             write_uncertainty=write_uncertainty,
         )
 
-        self.prediction_writer.enable_writing(True)
         self._configure_sampling(n_predictions)
+        self.prediction_writer.enable_writing(True)
 
         checkpoint = self._select_default_ckpt(checkpoint)
 
