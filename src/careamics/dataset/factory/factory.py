@@ -193,6 +193,11 @@ def create_train_dataset(
     -------
     CareamicsDataset
         The training dataset.
+
+    Raises
+    ------
+    ValueError
+        If the configuration is not in training mode, or if `data.train_data` is None.
     """
     if config.mode != "training":
         raise ValueError(
@@ -200,6 +205,8 @@ def create_train_dataset(
             f"used for training. Please create a new CareamicsDataModule with "
             f"a configuration with mode='training'."
         )
+    if data.train_data is None:
+        raise ValueError("`train_data` must be provided to create a training dataset.")
     inputs = data.train_data
     targets = data.train_data_target
     masks = data.train_data_mask

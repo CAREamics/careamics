@@ -670,14 +670,54 @@ def test_multichannel_patch_filter_uses_channel_mean() -> None:
     assert filtered.patch_constructor.n_patches < unfiltered.patch_constructor.n_patches
 
 
-def test_multichannel_patch_filter_rejects_uncorrelated_channels() -> None:
-    """Test patch filtering cannot be combined with uncorrelated channel sampling."""
+def test_multichannel_patch_filter_with_uncorrelated_channels() -> None:
+    """Test patch filtering with uncorrelated channel sampling builds a dataset."""
     data = MultiChannelTarget([np.ones((1, 2, 32, 64), dtype=np.float32)])
 
-    with pytest.raises(ValueError, match="uncorrelated_channel_prob"):
-        create_microsplit_dataset(
-            _filtering_config(uncorrelated_channel_prob=0.5), data=data
-        )
+    dataset = create_microsplit_dataset(
+        _filtering_config(uncorrelated_channel_prob=0.5), data=data
+    )
+
+    assert isinstance(dataset.patch_constructor, MultiChannelTargetMsPatchConstr)
+    assert dataset.patch_constructor.n_patches > 0
+
+
+def test_multichannel_patch_filter_weights_by_alpha_midpoint() -> None:
+    """Test multiplexed filtering sums channels weighted by alpha-range midpoints."""
+    patch = 8
+    half = 4 * patch
+    image = np.ones((1, 2, half, 2 * half), dtype=np.float32)
+    image[:, 1, :, :half] = 0.0
+    data = MultiChannelTarget([image])
+    patching = _patching(patch)
+    patch_filter = {"name": "max", "threshold": 0.15, "filtered_patch_prob": 0.0}
+    alpha_ranges = [(0.0, 0.2), (0.0, 0.2)]
+
+    unfiltered = create_microsplit_dataset(
+        _training_config(patching=patching), data=data
+    )
+    mean_filtered = create_microsplit_dataset(
+        _training_config(patching=patching, patch_filter=patch_filter),
+        data=data,
+    )
+    alpha_filtered = create_microsplit_dataset(
+        _training_config(
+            patching=patching,
+            patch_filter=patch_filter,
+            alpha_ranges=alpha_ranges,
+        ),
+        data=data,
+    )
+
+    assert (
+        mean_filtered.patch_constructor.n_patches
+        == unfiltered.patch_constructor.n_patches
+    )
+    assert (
+        0
+        < alpha_filtered.patch_constructor.n_patches
+        < unfiltered.patch_constructor.n_patches
+    )
 
 
 @pytest.mark.parametrize(

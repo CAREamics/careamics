@@ -1,7 +1,7 @@
 """Patch constructors for MicroSplit dataset modes."""
 
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -327,7 +327,17 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             gets a fixed weight of `1 / n_channels`.
         rng : numpy.random.Generator or None, default=None
             Random number generator. If `None`, a default generator is created.
+
+        Raises
+        ------
+        ValueError
+            If a target source has more than one channel, or a spatial dimension
+            smaller than the patch size.
         """
+        _validate_independent_target_extractors(
+            target_extractors,
+            cast(Any, patching_strategies[0]).patch_size,
+        )
         self.rng = rng if rng is not None else np.random.default_rng()
 
         self.patching_strategies = patching_strategies
@@ -506,6 +516,52 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
         raise NotImplementedError(
             "Retrieving patch indices for MicroSplit training with spatially "
             "uncorrelated data has not been implemented."
+        )
+
+
+def _validate_independent_target_extractors(
+    target_extractors: Sequence[PatchExtractor[Any]],
+    patch_size: Sequence[int],
+) -> None:
+    """Validate independent target sources against the training patch size.
+
+    Parameters
+    ----------
+    target_extractors : Sequence of PatchExtractor
+        One extractor per target source.
+    patch_size : Sequence of int
+        Spatial patch size.
+
+    Raises
+    ------
+    ValueError
+        If a source has more than one channel, or a spatial dimension smaller than
+        the patch size.
+    """
+    multi_channel_shapes = [
+        tuple(shape)
+        for extractor in target_extractors
+        for shape in extractor.shapes
+        if shape[1] != 1
+    ]
+    if multi_channel_shapes:
+        raise ValueError(
+            "MicroSplit independent-target mode requires single-channel sources, "
+            f"got shapes {multi_channel_shapes}."
+        )
+
+    required_patch_size = np.asarray(patch_size)
+    faulty_shapes = [
+        shape
+        for extractor in target_extractors
+        for shape in extractor.shapes
+        if (required_patch_size > np.asarray(shape[2:])).any()
+    ]
+    if faulty_shapes:
+        raise ValueError(
+            "Not all images sizes are greater or equal than the patch size for "
+            "training and validation. Got the following shapes for images that are "
+            f"too small: {faulty_shapes}."
         )
 
 
@@ -990,7 +1046,6 @@ def _construct_uncorrelated_patch(
             patch[[c_idx]] = _extract_lc_patch(
                 extractor[c_idx],
                 **patch_specs[c_idx],
-                # TODO: guard that sequence of extractors each have n_channels==1
                 channels=None,
                 multiscale_count=multiscale_count,
                 padding_mode=padding_mode,

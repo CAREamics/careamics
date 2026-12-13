@@ -8,7 +8,6 @@ from typing import Any, Generic, TypeVar, cast, overload
 import numpy as np
 from numpy.typing import NDArray
 
-from careamics.config.data.data_config import WholePatchingConfig
 from careamics.config.data.microsplit_data_config import MicroSplitDataConfig
 from careamics.config.support import SupportedData
 from careamics.dataset.dataset import CareamicsDataset
@@ -175,11 +174,6 @@ def create_microsplit_dataset(
     patch_constructor: PatchConstr
     match data:
         case MultiChannelTarget(target_data):
-            if config.patch_filter is not None and config.uncorrelated_channel_prob > 0:
-                raise ValueError(
-                    "Patch filtering cannot be used together with "
-                    "`uncorrelated_channel_prob` > 0 in multiplexed-target mode."
-                )
             target_extractor = init_patch_extractor(
                 patch_extractor_type, image_stack_loader, target_data, target_axes
             )
@@ -193,7 +187,9 @@ def create_microsplit_dataset(
                     patching_strategy,
                     cast(
                         PatchExtractor[Any],
-                        _ChannelMeanExtractor(target_extractor, config.channels),
+                        _AlphaWeightedChannelExtractor(
+                            target_extractor, config.channels, config.alpha_ranges
+                        ),
                     ),
                 )
             patch_constructor = MultiChannelTargetMsPatchConstr(
@@ -222,7 +218,6 @@ def create_microsplit_dataset(
                 )
                 for source in target_channel_data
             ]
-            _validate_independent_target_extractors(target_extractors, config)
             patching_strategies = [
                 create_patching(extractor.shapes, config.patching)
                 for extractor in target_extractors
@@ -531,68 +526,28 @@ def create_microsplit_pred_dataset_from_data(
     )
 
 
-def _validate_independent_target_extractors(
-    target_extractors: Sequence[PatchExtractor[Any]],
-    config: MicroSplitDataConfig,
-) -> None:
-    """Validate independent target sources against the training patch size.
-
-    Parameters
-    ----------
-    target_extractors : Sequence of PatchExtractor
-        One extractor per target source.
-    config : MicroSplitDataConfig
-        MicroSplit data configuration.
-
-    Raises
-    ------
-    ValueError
-        If a source has more than one channel, or a spatial dimension smaller than
-        the patch size.
-    """
-    multi_channel_shapes = [
-        tuple(shape)
-        for extractor in target_extractors
-        for shape in extractor.shapes
-        if shape[1] != 1
-    ]
-    if multi_channel_shapes:
-        raise ValueError(
-            "MicroSplit independent-target mode requires single-channel sources, "
-            f"got shapes {multi_channel_shapes}."
-        )
-
-    if isinstance(config.patching, WholePatchingConfig):
-        return
-    patch_size = np.asarray(config.patching.patch_size)
-    faulty_shapes = [
-        shape
-        for extractor in target_extractors
-        for shape in extractor.shapes
-        if (patch_size > np.asarray(shape[2:])).any()
-    ]
-    if faulty_shapes:
-        raise ValueError(
-            "Not all images sizes are greater or equal than the patch size for "
-            "training and validation. Got the following shapes for images that are "
-            f"too small: {faulty_shapes}."
-        )
-
-
 @dataclass
-class _ChannelMeanExtractor:
-    """Patch extractor returning the mean of the target channels.
+class _AlphaWeightedChannelExtractor:
+    """Patch extractor returning an alpha-weighted sum of the target channels.
+
+    Each selected channel is weighted by the midpoint of its alpha range. When
+    `alpha_ranges` is None, each channel is weighted by `1 / n_channels`.
 
     Attributes
     ----------
     extractor : PatchExtractor
         Target patch extractor.
     channels : Sequence[int] or None
-        Target channels to average, all channels if None.
+        Target channels to combine, all channels if None.
+    alpha_ranges : Sequence[tuple[float, float]] or None
+        Sampling ranges for channel mixing weights. When `channels` is set, the range
+        at each channel index is used. If None, every channel gets a fixed weight of
+        `1 / n_channels`.
     """
 
     extractor: PatchExtractor[Any]
     channels: Sequence[int] | None
+    alpha_ranges: Sequence[tuple[float, float]] | None
 
     def extract_channel_patch(
         self,
@@ -602,7 +557,9 @@ class _ChannelMeanExtractor:
         coords: Sequence[int],
         patch_size: Sequence[int],
     ) -> NDArray[Any]:
-        """Extract the mean of the target channels, `channels` is ignored.
+        """Extract the alpha-weighted sum of the target channels.
+
+        The `channels` argument is ignored. Channel selection uses `self.channels`.
 
         Parameters
         ----------
@@ -620,9 +577,20 @@ class _ChannelMeanExtractor:
         Returns
         -------
         numpy.ndarray
-            Mean patch with a singleton channel dimension.
+            Weighted sum with a singleton channel dimension.
         """
         patch = self.extractor.extract_channel_patch(
             data_idx, sample_idx, self.channels, coords, patch_size
         )
-        return patch.mean(axis=0, keepdims=True)
+        alpha_ranges = (
+            self.alpha_ranges
+            if self.channels is None or self.alpha_ranges is None
+            else [self.alpha_ranges[c_idx] for c_idx in self.channels]
+        )
+        n_channels = patch.shape[0]
+        if alpha_ranges is None:
+            weights = np.full(n_channels, 1 / n_channels)
+        else:
+            weights = np.array([(low + high) / 2 for low, high in alpha_ranges])
+        weights = weights.reshape(n_channels, *(1,) * (patch.ndim - 1))
+        return (patch * weights).sum(axis=0, keepdims=True)
