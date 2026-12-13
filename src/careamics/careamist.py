@@ -69,7 +69,7 @@ ConfigurationType = (
 
 DataOutputFormat = Literal["tiff", "zarr", "mrc", "custom"]
 
-_TTA_ALGORITHMS = frozenset({"care", "n2n", "n2v", "seg"})
+_TTA_ALGORITHMS = frozenset({"care", "n2n", "n2v", "seg", "cryocare"})
 
 
 class CAREamist:
@@ -1093,7 +1093,8 @@ class CAREamist:
             the algorithm configuration is used.
         tta : bool, default=False
             Whether to average the predictions over the flips and 90 degree rotations
-            used as training augmentations. Only for CARE, N2N, N2V and segmentation.
+            used as training augmentations. Only for CARE, N2N, N2V, cryoCARE and
+            segmentation.
 
         Returns
         -------
@@ -1112,7 +1113,6 @@ class CAREamist:
             If `n_predictions` is 1, or the algorithm is deterministic.
         """
         self._configure_sampling(n_predictions)
-        self._configure_tta(tta)
 
         datamodule = self._build_predict_datamodule(
             pred_data,
@@ -1134,6 +1134,7 @@ class CAREamist:
         self._update_model_parameters(segmentation_output=segmentation_output)
 
         try:
+            self._configure_tta(tta)
             predictions: list[PredictStepOutput] = self.trainer.predict(
                 model=self.model, datamodule=datamodule, ckpt_path=checkpoint
             )  # type: ignore[assignment]
@@ -1358,7 +1359,8 @@ class CAREamist:
             the algorithm configuration is used.
         tta : bool, default=False
             Whether to average the predictions over the flips and 90 degree rotations
-            used as training augmentations. Only for CARE, N2N, N2V and segmentation.
+            used as training augmentations. Only for CARE, N2N, N2V, cryoCARE and
+            segmentation.
 
         Raises
         ------
@@ -1407,7 +1409,6 @@ class CAREamist:
         )
 
         self._configure_sampling(n_predictions)
-        self._configure_tta(tta)
         self.prediction_writer.enable_writing(True)
 
         checkpoint = self._select_default_ckpt(checkpoint)
@@ -1430,6 +1431,7 @@ class CAREamist:
         self._update_model_parameters(segmentation_output=segmentation_output)
 
         try:
+            self._configure_tta(tta)
             self.trainer.predict(
                 model=self.model,
                 datamodule=datamodule,
