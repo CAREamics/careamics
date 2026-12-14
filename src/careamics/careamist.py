@@ -13,7 +13,7 @@ from .config.configuration import Configuration
 from .config.data import DataInputFormat
 from .config.hdn_configuration import HDNConfiguration
 from .config.microsplit_configuration import MicroSplitConfiguration
-from .config.support import SupportedLogger
+from .config.support import SupportedLogger, SupportedWriteType
 from .config.utils.configuration_io import load_configuration
 from .dataset.factory import ImageStackLoading, Loading, ReadFuncLoading
 from .dataset.image_region_data import ImageRegionData
@@ -66,7 +66,7 @@ ConfigurationType = (
     | MicroSplitConfiguration
 )
 
-DataOutputFormat = Literal["tiff", "zarr", "custom"]
+DataOutputFormat = Literal["tiff", "zarr", "mrc", "custom"]
 
 
 class CAREamist:
@@ -266,9 +266,12 @@ class CAREamist:
         if write_type is not None:
             return write_type
 
-        # config data type can be custom or czi, we support only zarr and tiff
-        # writing if no writing function is passed
-        return "zarr" if data_type == "zarr" else "tiff"
+        # TODO from py312 we can do `datatype in SupportedWriteType`
+        return (
+            SupportedWriteType(data_type).value
+            if data_type in list(SupportedWriteType)
+            else "tiff"
+        )
 
     @staticmethod
     def _predict_in_memory(
