@@ -78,8 +78,8 @@ If the data type is not custom `loading` should be `None`.
 class TrainValData(Generic[T]):
     """Data for training with validation data provided."""
 
-    train_data: T
-    val_data: T
+    train_data: T | None = None
+    val_data: T | None = None
     train_data_target: T | None = None
     val_data_target: T | None = None
     train_data_mask: T | None = None
@@ -194,6 +194,11 @@ def create_train_dataset(
     -------
     CareamicsDataset
         The training dataset.
+
+    Raises
+    ------
+    ValueError
+        If the configuration is not in training mode, or if `data.train_data` is None.
     """
     if config.mode != "training":
         raise ValueError(
@@ -201,6 +206,8 @@ def create_train_dataset(
             f"used for training. Please create a new CareamicsDataModule with "
             f"a configuration with mode='training'."
         )
+    if data.train_data is None:
+        raise ValueError("`train_data` must be provided to create a training dataset.")
     inputs = data.train_data
     targets = data.train_data_target
     masks = data.train_data_mask
