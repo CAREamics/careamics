@@ -391,7 +391,9 @@ class CareamicsDataModule(L.LightningDataModule):
         ):
             logger.warning(
                 "Automatic validation split patches differ from those recorded "
-                "in the checkpoint. The current split is used."
+                "in the checkpoint. The current split is used. If training continues "
+                "on the same data, patches from the previous training set may now be "
+                "in the validation set."
             )
 
     def _sampler(
