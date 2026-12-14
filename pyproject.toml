@@ -63,7 +63,7 @@ dependencies = [
     'torchvision<=0.26.0', # TODO used in model and module, revisit
 
     # --- BMZ dependencies ---
-    'bioimageio.core==0.12.0',
+    'bioimageio.core==0.12.1',
     'pillow<=13.0.0', # TODO used to create covers, revisit
 
     # --- Others ---
