@@ -1,7 +1,7 @@
 """Patch constructors for MicroSplit dataset modes."""
 
 from collections.abc import Sequence
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -290,6 +290,8 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
         One patching strategy per target structure source.
     target_extractors : Sequence[PatchExtractor]
         One extractor per target structure source.
+    patch_size : Sequence[int]
+        Spatial patch size used for training.
     multiscale_count : int
         Number of lateral context inputs.
     padding_mode : {"reflect", "wrap"}
@@ -305,6 +307,7 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
         self,
         patching_strategies: Sequence[Patching],
         target_extractors: Sequence[PatchExtractor[Any]],
+        patch_size: Sequence[int],
         multiscale_count: int,
         padding_mode: Literal["reflect", "wrap"],
         alpha_ranges: Sequence[tuple[float, float]] | None,
@@ -318,6 +321,8 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             One patching strategy per target structure source.
         target_extractors : Sequence[PatchExtractor]
             One extractor per target structure source.
+        patch_size : Sequence[int]
+            Spatial patch size used for training.
         multiscale_count : int
             Number of lateral context inputs.
         padding_mode : {"reflect", "wrap"}
@@ -334,10 +339,7 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             If a target source has more than one channel, or a spatial dimension
             smaller than the patch size.
         """
-        _validate_independent_target_extractors(
-            target_extractors,
-            cast(Any, patching_strategies[0]).patch_size,
-        )
+        _validate_independent_target_extractors(target_extractors, patch_size)
         self.rng = rng if rng is not None else np.random.default_rng()
 
         self.patching_strategies = patching_strategies

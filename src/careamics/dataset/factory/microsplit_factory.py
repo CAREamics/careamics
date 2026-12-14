@@ -231,6 +231,7 @@ def create_microsplit_dataset(
             patch_constructor = IndependentTargetsMsPatchConstr(
                 patching_strategies=patching_strategies,
                 target_extractors=target_extractors,
+                patch_size=config.patching.patch_size,  # type: ignore[union-attr]
                 multiscale_count=config.multiscale_count,
                 padding_mode=config.padding_mode,
                 alpha_ranges=config.alpha_ranges,

@@ -223,6 +223,7 @@ def test_t2_construct_patch(
     patch_constructor = IndependentTargetsMsPatchConstr(
         separate_patching_strategies,
         separate_target_extractors,
+        PATCH_SIZE,
         multiscale_count,
         "reflect",
         alpha_ranges,
