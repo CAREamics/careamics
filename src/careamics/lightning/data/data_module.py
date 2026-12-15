@@ -3,7 +3,7 @@
 import copy
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Literal, TypeVar, overload
+from typing import Any, Literal, TypeVar, cast, overload
 
 import lightning.pytorch as L
 import numpy as np
@@ -31,7 +31,9 @@ from careamics.dataset.factory import (
 )
 from careamics.dataset.image_region_data import ImageRegionData
 from careamics.dataset.image_stack import ImageStack
+from careamics.dataset.patch_constructor import BasicPatchConstr
 from careamics.dataset.patching import (
+    FixedPatching,
     PatchSpecs,
     TileSpecs,
 )
@@ -40,7 +42,7 @@ from careamics.models.constraints import (
 )
 from careamics.utils import get_logger
 
-from .data_module_utils import initialize_data_pair
+from .data_module_utils import initialize_data_pair, initialize_target_only
 from .grouped_index_sampler import GroupedIndexSampler
 
 logger = get_logger(__name__)
@@ -252,12 +254,46 @@ class CareamicsDataModule(L.LightningDataModule):
             pred_data_target=pred_data_target,
             loading=loading,
         )
+        if (
+            isinstance(self._data, TrainValData)
+            and self._data.train_data is None
+            and not isinstance(self.config, MicroSplitDataConfig)
+        ):
+            raise ValueError("Training data must be provided.")
 
         self.loading: Loading = loading
 
         self.train_dataset: CareamicsDataset[ImageStack] | None = None
         self.val_dataset: CareamicsDataset[ImageStack] | None = None
         self.predict_dataset: CareamicsDataset[ImageStack] | None = None
+        self._val_patch_specs: list[dict[str, Any]] | None = None
+
+    @property
+    def val_patch_specs(self) -> list[dict[str, Any]] | None:
+        """Return a copy of the validation patch locations.
+
+        The list is present after an automatic validation split. Lightning
+        stores it in the checkpoint under the key `CareamicsDataModule`,
+        field `val_patch_specs`.
+
+        Each dict has these keys:
+
+        - `data_idx`: index of the image stack.
+        - `sample_idx`: sample index after non-spatial axes such as `S`
+          and `T` merge into `S`.
+        - `coords`: pixel coordinates of the patch corner on spatial axes
+          `(Z)YX`.
+        - `patch_size`: patch size on spatial axes `(Z)YX`.
+        - `source`: source of the image stack.
+
+        Returns
+        -------
+        list of dict or None
+            Copy of the specs, or None when validation data is given.
+        """
+        if self._val_patch_specs is None:
+            return None
+        return copy.deepcopy(self._val_patch_specs)
 
     def setup(self, stage: str) -> None:
         """
@@ -295,6 +331,7 @@ class CareamicsDataModule(L.LightningDataModule):
                     self.rng,
                     self.model_constraints,
                 )
+                self._val_patch_specs = self._record_val_patch_specs()
             elif isinstance(self._data, TrainValData):
                 if isinstance(self.config, MicroSplitDataConfig):
                     (
@@ -332,6 +369,39 @@ class CareamicsDataModule(L.LightningDataModule):
         else:
             raise NotImplementedError(f"Stage {stage} not implemented")
 
+    def state_dict(self) -> dict[str, Any]:
+        """Return validation patch specs for the checkpoint.
+
+        Returns
+        -------
+        dict
+            `val_patch_specs` when specs exist, otherwise an empty dict.
+        """
+        if self._val_patch_specs is None:
+            return {}
+        return {"val_patch_specs": self._val_patch_specs}
+
+    def load_state_dict(self, state_dict: dict[str, Any]) -> None:
+        """Warn if checkpoint validation patches differ from the current split.
+
+        Parameters
+        ----------
+        state_dict : dict
+            Datamodule state from the checkpoint.
+        """
+        checkpoint_specs = state_dict.get("val_patch_specs")
+        if (
+            checkpoint_specs is not None
+            and self._val_patch_specs is not None
+            and checkpoint_specs != self._val_patch_specs
+        ):
+            logger.warning(
+                "Automatic validation split patches differ from those recorded "
+                "in the checkpoint. The current split is used. If training continues "
+                "on the same data, patches from the previous training set may now be "
+                "in the validation set."
+            )
+
     def _sampler(
         self, dataset: Literal["train", "val", "predict"]
     ) -> Sampler[int] | None:
@@ -367,6 +437,34 @@ class CareamicsDataModule(L.LightningDataModule):
         else:
             sampler = None
         return sampler
+
+    def _record_val_patch_specs(self) -> list[dict[str, Any]]:
+        """Serialize validation patch locations after automatic splitting.
+
+        Returns
+        -------
+        list of dict
+            JSON-safe patch specs with source identifiers per data index.
+        """
+        train_dataset = cast(CareamicsDataset[ImageStack], self.train_dataset)
+        val_dataset = cast(CareamicsDataset[ImageStack], self.val_dataset)
+        val_patching = cast(
+            FixedPatching,
+            cast(BasicPatchConstr, val_dataset.patch_constructor).patching_strategy,
+        )
+        image_stacks = cast(
+            BasicPatchConstr, train_dataset.patch_constructor
+        ).input_extractor.image_stacks
+        return [
+            {
+                "data_idx": spec["data_idx"],
+                "sample_idx": spec["sample_idx"],
+                "coords": [int(c) for c in spec["coords"]],
+                "patch_size": [int(p) for p in spec["patch_size"]],
+                "source": str(image_stacks[spec["data_idx"]].source),
+            }
+            for spec in val_patching.fixed_patch_specs
+        ]
 
     def _save_hparams(self) -> None:
         """Save configuration in hyperparameters."""
@@ -535,6 +633,18 @@ def _validate_data(
         In the case of incompatible combinations of arguments.
     """
     match train_data, val_data, n_val_patches, pred_data:
+        case None, None, _, None if (
+            train_data_target is not None and val_data_target is not None
+        ):
+            return TrainValData(
+                train_data_target=initialize_target_only(
+                    data_type, train_data_target, loading
+                ),
+                val_data_target=initialize_target_only(
+                    data_type, val_data_target, loading
+                ),
+                train_data_mask=train_data_mask,
+            )
         case train_data, val_data, _, None if (
             train_data is not None and val_data is not None
         ):
