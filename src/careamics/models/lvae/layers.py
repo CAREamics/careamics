@@ -25,9 +25,10 @@ class ResidualBlock(nn.Module):
     """
     Residual block with 2 convolutional layers.
 
-    The block follows the fixed "bacdbacd" structure used by the LadderVAE, namely two
-    repetitions of [batchnorm, activation, conv, dropout], optionally followed by a
-    gating layer. The output is given by: ``out = [gate](f(x)) + x``.
+    ``bacdbacd`` (default) repeats batch norm, activation, convolution and dropout.
+    The output is ``f(x) + x``. ``bacbac`` repeats batch norm, activation and
+    convolution, registers no dropout, and returns ``(f(x) + x) / rescale``.
+    A gate is appended when ``gated`` is True.
 
     Some architectural notes:
         - The number of input, intermediate, and output channels is the same,
@@ -43,13 +44,21 @@ class ResidualBlock(nn.Module):
     nonlin : Callable
         The non-linearity function used in the block (e.g., `nn.ReLU`).
     dropout : float
-        The dropout probability in dropout layers.
+        The dropout probability in dropout layers. Unused by ``bacbac``.
     conv_strides : Sequence[int], optional
         The convolution strides, used to infer the convolution dimensionality.
     groups : int, optional
         The number of groups to consider in the convolutions. Default is 1.
     gated : bool, optional
         Whether to append a gating layer at the end of the block. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Residual block layout. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Activation applied inside the gate. ``None`` uses ``nonlin``.
+        Default is ``None``.
+    scale_initialisation : bool, optional
+        For ``bacbac``, ``rescale`` is the square root of ``channels`` when True
+        and 1 when False. Ignored by ``bacdbacd``. Default is False.
     """
 
     default_kernel_size = (3, 3)
@@ -62,6 +71,9 @@ class ResidualBlock(nn.Module):
         conv_strides: Sequence[int] = (2, 2),
         groups: int = 1,
         gated: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ):
         """
         Constructor.
@@ -73,7 +85,7 @@ class ResidualBlock(nn.Module):
         nonlin : Callable
             The non-linearity function used in the block (e.g., `nn.ReLU`).
         dropout : float
-            The dropout probability in dropout layers.
+            The dropout probability in dropout layers. Unused by ``bacbac``.
         conv_strides : tuple of int, optional
             The convolution strides, used to infer the convolution dimensionality.
             Default is `(2, 2)`.
@@ -82,8 +94,21 @@ class ResidualBlock(nn.Module):
         gated : bool, optional
             Whether to append a gating layer at the end of the block. Default is
             `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Residual block layout. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Activation applied inside the gate. ``None`` uses ``nonlin``.
+            Default is ``None``.
+        scale_initialisation : bool, optional
+            For ``bacbac``, ``rescale`` is the square root of ``channels`` when
+            True and 1 when False. Ignored by ``bacdbacd``. Default is False.
         """
         super().__init__()
+        self.res_block_type = res_block_type
+        if res_block_type == "bacbac" and scale_initialisation:
+            self.rescale = channels**0.5
+        else:
+            self.rescale = 1.0
 
         kernel = list(self.default_kernel_size)
 
@@ -91,7 +116,6 @@ class ResidualBlock(nn.Module):
         norm_layer: NormType = getattr(nn, f"BatchNorm{len(conv_strides)}d")
         dropout_layer: DropoutType = getattr(nn, f"Dropout{len(conv_strides)}d")
 
-        # "bacdbacd" block: 2x [batchnorm, activation, conv, dropout]
         modules = []
         for i in range(2):
             modules.append(norm_layer(channels))
@@ -105,7 +129,8 @@ class ResidualBlock(nn.Module):
                     groups=groups,
                 )
             )
-            modules.append(dropout_layer(dropout))
+            if res_block_type == "bacdbacd":
+                modules.append(dropout_layer(dropout))
 
         # Optional gating mechanism
         if gated:
@@ -114,7 +139,7 @@ class ResidualBlock(nn.Module):
                     channels=channels,
                     conv_strides=conv_strides,
                     kernel_size=1,
-                    nonlin=nonlin,
+                    nonlin=nonlin if gate_nonlin is None else gate_nonlin,
                 )
             )
 
@@ -137,7 +162,10 @@ class ResidualBlock(nn.Module):
         assert (
             out.shape == x.shape
         ), f"output shape: {out.shape} != input shape: {x.shape}"
-        return out + x
+        out = out + x
+        if self.res_block_type == "bacbac":
+            out = out / self.rescale
+        return out
 
 
 class GateLayer(nn.Module):
@@ -300,6 +328,13 @@ class BottomUpDeterministicResBlock(nn.Module):
         The number of groups to consider in the convolutions. Default is 1.
     gated : bool, optional
         Whether to use a gated residual block. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to the residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to the residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to the residual block. Default is False.
     """
 
     def __init__(
@@ -312,6 +347,9 @@ class BottomUpDeterministicResBlock(nn.Module):
         downsample: bool = False,
         groups: int = 1,
         gated: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ):
         """
         Constructor.
@@ -335,6 +373,13 @@ class BottomUpDeterministicResBlock(nn.Module):
             The number of groups to consider in the convolutions. Default is 1.
         gated : bool, optional
             Whether to use a gated residual block. Default is `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the residual block. Default is False.
         """
         super().__init__()
         self.pre_conv = _make_pre_conv(
@@ -347,6 +392,9 @@ class BottomUpDeterministicResBlock(nn.Module):
             groups=groups,
             dropout=dropout,
             gated=gated,
+            res_block_type=res_block_type,
+            gate_nonlin=gate_nonlin,
+            scale_initialisation=scale_initialisation,
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -392,6 +440,13 @@ class TopDownDeterministicResBlock(nn.Module):
         The number of groups to consider in the convolutions. Default is 1.
     gated : bool, optional
         Whether to use a gated residual block. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to the residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to the residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to the residual block. Default is False.
     """
 
     def __init__(
@@ -404,6 +459,9 @@ class TopDownDeterministicResBlock(nn.Module):
         upsample: bool = False,
         groups: int = 1,
         gated: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ):
         """
         Constructor.
@@ -427,6 +485,13 @@ class TopDownDeterministicResBlock(nn.Module):
             The number of groups to consider in the convolutions. Default is 1.
         gated : bool, optional
             Whether to use a gated residual block. Default is `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the residual block. Default is False.
         """
         super().__init__()
         self.pre_conv = _make_pre_conv(
@@ -439,6 +504,9 @@ class TopDownDeterministicResBlock(nn.Module):
             groups=groups,
             dropout=dropout,
             gated=gated,
+            res_block_type=res_block_type,
+            gate_nonlin=gate_nonlin,
+            scale_initialisation=scale_initialisation,
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -511,6 +579,13 @@ class BottomUpLayer(nn.Module):
     output_expected_shape : Iterable[int], optional
         The expected output shape (only used if `enable_multiscale == True`).
         Default is `None`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to each residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to each residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to each residual block. Default is False.
     """
 
     def __init__(
@@ -527,6 +602,9 @@ class BottomUpLayer(nn.Module):
         multiscale_retain_spatial_dims: bool = False,
         decoder_retain_spatial_dims: bool = False,
         output_expected_shape: Sequence[int] | None = None,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ):
         """
         Constructor.
@@ -572,6 +650,13 @@ class BottomUpLayer(nn.Module):
             The expected shape of the layer output (only used if `enable_multiscale ==
             True`).
             Default is `None`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to each residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to each residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to each residual block. Default is False.
         """
         super().__init__()
 
@@ -599,6 +684,9 @@ class BottomUpLayer(nn.Module):
                 downsample=do_resample,
                 dropout=dropout,
                 gated=True,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
             )
             if do_resample:
                 bu_blocks_downsized.append(block)
@@ -617,6 +705,9 @@ class BottomUpLayer(nn.Module):
                 conv_strides=conv_strides,
                 nonlin=nonlin,
                 dropout=dropout,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
             )
 
     def _init_multiscale(
@@ -625,6 +716,9 @@ class BottomUpLayer(nn.Module):
         dropout: float,
         nonlin: Callable = _DEFAULT_NONLIN,
         conv_strides: Sequence[int] = (2, 2),
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ) -> None:
         """
         Bottom-up layer's method that initializes the LC modules.
@@ -651,6 +745,13 @@ class BottomUpLayer(nn.Module):
         conv_strides : Sequence[int], optional
             The convolution strides, used to infer the convolution dimensionality.
             Default is `(2, 2)`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the merge residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the merge residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the merge residual block. Default is False.
         """
         self.lowres_net = self.net
         if self.lowres_separate_branch:
@@ -663,6 +764,9 @@ class BottomUpLayer(nn.Module):
             dropout=dropout,
             multiscale_retain_spatial_dims=self.multiscale_retain_spatial_dims,
             multiscale_lowres_size_factor=self.multiscale_lowres_size_factor,
+            res_block_type=res_block_type,
+            gate_nonlin=gate_nonlin,
+            scale_initialisation=scale_initialisation,
         )
 
     def forward(
@@ -764,6 +868,13 @@ class MergeLayer(nn.Module):
         Default is `(2, 2)`.
     nonlin : Callable, optional
         The non-linearity function used in the block. Default is `nn.LeakyReLU`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to the residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to the residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to the residual block. Default is False.
     """
 
     def __init__(
@@ -772,6 +883,9 @@ class MergeLayer(nn.Module):
         dropout: float,
         conv_strides: Sequence[int] = (2, 2),
         nonlin: Callable = _DEFAULT_NONLIN,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ):
         """
         Constructor.
@@ -793,6 +907,13 @@ class MergeLayer(nn.Module):
             The strides used in the convolutions. Default is `(2, 2)`.
         nonlin : Callable, optional
             The non-linearity function used in the block. Default is `nn.LeakyReLU`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the residual block. Default is False.
         """
         super().__init__()
         if isinstance(channels, int):
@@ -812,6 +933,9 @@ class MergeLayer(nn.Module):
                 nonlin=nonlin,
                 dropout=dropout,
                 gated=True,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
             ),
         )
 
@@ -984,6 +1108,13 @@ class TopDownLayer(nn.Module):
     analytical_kl : bool, optional
         Whether to compute the KL divergence analytically instead of by a
         single-sample Monte Carlo estimate. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to each residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to each residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to each residual block. Default is False.
     """
 
     def __init__(
@@ -1005,6 +1136,9 @@ class TopDownLayer(nn.Module):
         normalize_latent_factor: float = 1.0,
         stochastic_use_naive_exponential: bool = False,
         analytical_kl: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ):
         """
         Constructor.
@@ -1075,6 +1209,13 @@ class TopDownLayer(nn.Module):
         analytical_kl : bool, optional
             Whether to compute the KL divergence analytically instead of by a
             single-sample Monte Carlo estimate. Default is `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to each residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to each residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to each residual block. Default is False.
         """
         super().__init__()
 
@@ -1114,6 +1255,9 @@ class TopDownLayer(nn.Module):
                     upsample=do_resample,
                     dropout=dropout,
                     gated=True,
+                    res_block_type=res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=scale_initialisation,
                 )
             )
         self.deterministic_block = nn.Sequential(*block_list)
@@ -1139,6 +1283,9 @@ class TopDownLayer(nn.Module):
                 conv_strides=conv_strides,
                 nonlin=nonlin,
                 dropout=dropout,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
             )
 
             # Skip connection that goes around the stochastic top-down layer
@@ -1148,6 +1295,9 @@ class TopDownLayer(nn.Module):
                     conv_strides=conv_strides,
                     nonlin=nonlin,
                     dropout=dropout,
+                    res_block_type=res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=scale_initialisation,
                 )
 
     def sample_from_q(

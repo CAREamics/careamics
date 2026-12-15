@@ -6,6 +6,17 @@ from pydantic import ConfigDict, Field, field_validator
 
 from .architecture_config import ArchitectureConfig
 
+NonLinearity = Literal[
+    "None",
+    "Sigmoid",
+    "Softmax",
+    "Tanh",
+    "ReLU",
+    "LeakyReLU",
+    "ELU",
+    "Mish",
+]
+
 
 # TODO: it is quite confusing to call this LVAEModel, as it is basically a config
 class LVAEConfig(ArchitectureConfig):
@@ -39,11 +50,20 @@ class LVAEConfig(ArchitectureConfig):
     """Kernel size of the first bottom-up convolution."""
     decoder_blocks_per_layer: int = Field(default=1, ge=1)
     """Number of residual blocks per decoder layer."""
-    nonlinearity: Literal[
-        "None", "Sigmoid", "Softmax", "Tanh", "ReLU", "LeakyReLU", "ELU"
-    ] = Field(
+    nonlinearity: NonLinearity = Field(
         default="ELU",
     )
+
+    gate_nonlinearity: NonLinearity | None = None
+    """Gate activation. ``None`` uses ``nonlinearity``."""
+
+    res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd"
+    """Residual block layout. ``bacdbacd`` repeats batch norm, activation,
+    convolution and dropout."""
+
+    scale_initialisation: bool = False
+    """For ``bacbac``, divide the residual output by the square root of the
+    channel count when True."""
 
     predict_logvar: bool = True
     """Whether to predict log-variance (pixelwise uncertainty)."""
