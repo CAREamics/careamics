@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Generic, TypeVar, overload
+from typing import Any, Generic, TypeVar, cast, overload
 
 import numpy as np
 from numpy.typing import NDArray
@@ -19,7 +19,8 @@ from careamics.dataset.patch_constructor.microsplit_patch_constructors import (
     PairedInputTargetMsPatchConstr,
     PredMsPatchConstr,
 )
-from careamics.dataset.patching import create_patching
+from careamics.dataset.patch_extractor import PatchExtractor
+from careamics.dataset.patching import StratifiedPatching, create_patching
 from careamics.models.constraints import ModelConstraints
 from careamics.utils import get_logger
 
@@ -33,6 +34,7 @@ from .factory import (
     select_image_stack_loader,
     select_patch_extractor_type,
 )
+from .filter_bg import filter_background
 
 T = TypeVar("T")
 logger = get_logger("MicroSplitFactory")
@@ -163,6 +165,12 @@ def create_microsplit_dataset(
     rng = rng if rng is not None else np.random.default_rng(config.seed)
     target_axes = config.target_axes or config.axes
 
+    if config.patch_filter is not None and config.patching.name != "stratified":
+        raise TypeError(
+            "Background patch filtering is only compatible with stratified "
+            f"patching. Found {config.patching.name} patching in the configuration."
+        )
+
     patch_constructor: PatchConstr
     match data:
         case MultiChannelTarget(target_data):
@@ -172,6 +180,18 @@ def create_microsplit_dataset(
             patching_strategy = create_patching(
                 target_extractor.shapes, config.patching
             )
+            if config.patch_filter is not None:
+                assert isinstance(patching_strategy, StratifiedPatching)
+                filter_background(
+                    config.patch_filter,
+                    patching_strategy,
+                    cast(
+                        PatchExtractor[Any],
+                        _AlphaWeightedChannelExtractor(
+                            target_extractor, config.channels, config.alpha_ranges
+                        ),
+                    ),
+                )
             patch_constructor = MultiChannelTargetMsPatchConstr(
                 patching_strategy=patching_strategy,
                 target_extractor=target_extractor,
@@ -202,9 +222,16 @@ def create_microsplit_dataset(
                 create_patching(extractor.shapes, config.patching)
                 for extractor in target_extractors
             ]
+            if config.patch_filter is not None:
+                for patching_strategy, extractor in zip(
+                    patching_strategies, target_extractors, strict=True
+                ):
+                    assert isinstance(patching_strategy, StratifiedPatching)
+                    filter_background(config.patch_filter, patching_strategy, extractor)
             patch_constructor = IndependentTargetsMsPatchConstr(
                 patching_strategies=patching_strategies,
                 target_extractors=target_extractors,
+                patch_size=config.patching.patch_size,  # type: ignore[union-attr]
                 multiscale_count=config.multiscale_count,
                 padding_mode=config.padding_mode,
                 alpha_ranges=config.alpha_ranges,
@@ -233,6 +260,11 @@ def create_microsplit_dataset(
                 patch_extractor_type, image_stack_loader, target_data, target_axes
             )
             patching_strategy = create_patching(input_extractor.shapes, config.patching)
+            if config.patch_filter is not None:
+                assert isinstance(patching_strategy, StratifiedPatching)
+                filter_background(
+                    config.patch_filter, patching_strategy, input_extractor
+                )
             patch_constructor = PairedInputTargetMsPatchConstr(
                 patching_strategy=patching_strategy,
                 input_extractor=input_extractor,
@@ -342,11 +374,11 @@ def create_microsplit_train_val_datasets(
     rng: np.random.Generator | None = None,
     model_constraints: ModelConstraints | None = None,
 ) -> tuple[CareamicsDataset[ImageStack], CareamicsDataset[ImageStack]]:
-    """Create MicroSplit train and validation datasets from paired input/target data.
+    """Create MicroSplit train and validation datasets.
 
-    Only the paired input/target MicroSplit mode is supported here. Synthetic input
-    modes must be built directly with `create_microsplit_dataset`, passing either
-    `MultiChannelTarget` or `IndependentTargets`.
+    Paired input/target data, multiplexed targets, and independent per-channel target
+    sources are supported. For the latter two modes, only targets are provided and the
+    input is synthesized from them.
 
     Parameters
     ----------
@@ -382,12 +414,7 @@ def create_microsplit_train_val_datasets(
         )
     if data.train_data_target is None:
         raise ValueError(
-            "MicroSplit is supervised: `train_data_target` must be provided. Only the "
-            "paired input/target MicroSplit mode is supported through "
-            "`CareamicsDataModule`. To train from multiplexed or independent target "
-            "channels, for which the input is synthesized, build the dataset directly "
-            "with `careamics.dataset.factory.create_microsplit_dataset` and a "
-            "`MultiChannelTarget` or `IndependentTargets` input."
+            "MicroSplit is supervised: `train_data_target` must be provided."
         )
     if data.val_data_target is None:
         raise ValueError(
@@ -398,6 +425,34 @@ def create_microsplit_train_val_datasets(
             "Mask-based patch filtering is not implemented for MicroSplit."
         )
 
+    train_microsplit_data: MicroSplitTrainingData
+    val_microsplit_data: MicroSplitTrainingData
+    if data.train_data is None and data.val_data is None:
+        train_independent = isinstance(data.train_data_target, IndependentTargets)
+        if train_independent != isinstance(data.val_data_target, IndependentTargets):
+            raise ValueError(
+                "Either both or none of `train_data_target` and `val_data_target` must "
+                "be `IndependentTargets`."
+            )
+        if train_independent:
+            train_microsplit_data = data.train_data_target
+            val_microsplit_data = data.val_data_target
+        else:
+            train_microsplit_data = MultiChannelTarget(data.train_data_target)
+            val_microsplit_data = MultiChannelTarget(data.val_data_target)
+    elif data.train_data is not None and data.val_data is not None:
+        train_microsplit_data = PairedInputTarget(
+            input_data=data.train_data, target_data=data.train_data_target
+        )
+        val_microsplit_data = PairedInputTarget(
+            input_data=data.val_data, target_data=data.val_data_target
+        )
+    else:
+        raise ValueError(
+            "Provide either both `train_data` and `val_data` (paired input and target) "
+            "or neither (input synthesized from the targets)."
+        )
+
     # NOTE: the training dataset MUST be created before `convert_mode`. Constructing a
     # `CareamicsDataset` resolves the normalization statistics and mutates
     # `config.normalization` in place (see `resolve_normalization_config`);
@@ -406,18 +461,14 @@ def create_microsplit_train_val_datasets(
     # on the validation data instead. This mirrors `create_train_val_datasets`.
     train_dataset = create_microsplit_dataset(
         config=config,
-        data=PairedInputTarget(
-            input_data=data.train_data, target_data=data.train_data_target
-        ),
+        data=train_microsplit_data,
         loading=loading,
         model_constraints=model_constraints,
         rng=rng,
     )
     val_dataset = create_microsplit_dataset(
         config=config.convert_mode("validating"),
-        data=PairedInputTarget(
-            input_data=data.val_data, target_data=data.val_data_target
-        ),
+        data=val_microsplit_data,
         loading=loading,
         model_constraints=model_constraints,
         rng=rng,
@@ -474,3 +525,73 @@ def create_microsplit_pred_dataset_from_data(
         loading=loading,
         model_constraints=model_constraints,
     )
+
+
+@dataclass
+class _AlphaWeightedChannelExtractor:
+    """Patch extractor returning an alpha-weighted sum of the target channels.
+
+    Each selected channel is weighted by the midpoint of its alpha range. When
+    `alpha_ranges` is None, each channel is weighted by `1 / n_channels`.
+
+    Attributes
+    ----------
+    extractor : PatchExtractor
+        Target patch extractor.
+    channels : Sequence[int] or None
+        Target channels to combine, all channels if None.
+    alpha_ranges : Sequence[tuple[float, float]] or None
+        Sampling ranges for channel mixing weights. When `channels` is set, the range
+        at each channel index is used. If None, every channel gets a fixed weight of
+        `1 / n_channels`.
+    """
+
+    extractor: PatchExtractor[Any]
+    channels: Sequence[int] | None
+    alpha_ranges: Sequence[tuple[float, float]] | None
+
+    def extract_channel_patch(
+        self,
+        data_idx: int,
+        sample_idx: int,
+        channels: Sequence[int] | None,
+        coords: Sequence[int],
+        patch_size: Sequence[int],
+    ) -> NDArray[Any]:
+        """Extract the alpha-weighted sum of the target channels.
+
+        The `channels` argument is ignored. Channel selection uses `self.channels`.
+
+        Parameters
+        ----------
+        data_idx : int
+            Image stack index.
+        sample_idx : int
+            Sample index.
+        channels : Sequence[int] or None
+            Ignored.
+        coords : Sequence[int]
+            Patch coordinates.
+        patch_size : Sequence[int]
+            Patch size.
+
+        Returns
+        -------
+        numpy.ndarray
+            Weighted sum with a singleton channel dimension.
+        """
+        patch = self.extractor.extract_channel_patch(
+            data_idx, sample_idx, self.channels, coords, patch_size
+        )
+        alpha_ranges = (
+            self.alpha_ranges
+            if self.channels is None or self.alpha_ranges is None
+            else [self.alpha_ranges[c_idx] for c_idx in self.channels]
+        )
+        n_channels = patch.shape[0]
+        if alpha_ranges is None:
+            weights = np.full(n_channels, 1 / n_channels)
+        else:
+            weights = np.array([(low + high) / 2 for low, high in alpha_ranges])
+        weights = weights.reshape(n_channels, *(1,) * (patch.ndim - 1))
+        return (patch * weights).sum(axis=0, keepdims=True)
