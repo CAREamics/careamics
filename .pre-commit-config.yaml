@@ -17,7 +17,7 @@ repos:
     rev: v0.17.6
     hooks:
       - id: ruff
-        exclude: "^(docs/.*|src/careamics/legacy/.*|src/careamics/models/lvae/noise_models.py|scripts/.*|demos/.*)"
+        exclude: "^(docs/.*|src/careamics/legacy/.*|scripts/.*|demos/.*)"
 
   - repo: https://github.com/psf/black-pre-commit-mirror
     rev: 26.12.0
