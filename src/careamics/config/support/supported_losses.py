@@ -20,6 +20,8 @@ class SupportedLoss(StrEnum):
         Hierarchical DivNoising loss.
     MICROSPLIT : str
         MicroSplit loss.
+    COSDD : str
+        COSDD negative ELBO.
     CE : str
         Cross-Entropy loss.
     DICE : str
@@ -44,3 +46,4 @@ class SupportedLoss(StrEnum):
     # --- VAE losses
     HDN = "hdn"
     MICROSPLIT = "microsplit"
+    COSDD = "cosdd"
