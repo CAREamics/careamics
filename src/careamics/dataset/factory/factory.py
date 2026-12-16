@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 import numpy as np
 from typing_extensions import ParamSpec
@@ -21,6 +21,7 @@ from careamics.dataset.image_stack_loader import (
     load_custom_file,
     load_czis,
     load_iter_tiff,
+    load_mrcs,
     load_tiffs,
     load_zarrs,
 )
@@ -33,7 +34,7 @@ from careamics.models.constraints import (
 )
 
 from .filter_bg import filter_background, filter_background_with_mask
-from .val_split import create_val_split
+from .val_split import create_tilt_axis_split, create_val_split
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -78,8 +79,8 @@ If the data type is not custom `loading` should be `None`.
 class TrainValData(Generic[T]):
     """Data for training with validation data provided."""
 
-    train_data: T
-    val_data: T
+    train_data: T | None = None
+    val_data: T | None = None
     train_data_target: T | None = None
     val_data_target: T | None = None
     train_data_mask: T | None = None
@@ -196,6 +197,11 @@ def create_train_dataset(
     -------
     CareamicsDataset
         The training dataset.
+
+    Raises
+    ------
+    ValueError
+        If the configuration is not in training mode, or if `data.train_data` is None.
     """
     if config.mode != "training":
         raise ValueError(
@@ -203,6 +209,8 @@ def create_train_dataset(
             f"used for training. Please create a new CareamicsDataModule with "
             f"a configuration with mode='training'."
         )
+    if data.train_data is None:
+        raise ValueError("`train_data` must be provided to create a training dataset.")
     inputs = data.train_data
     targets = data.train_data_target
     masks = data.train_data_mask
@@ -403,6 +411,89 @@ def create_val_split_datasets(
     return train_dataset, val_dataset
 
 
+def create_tilt_axis_split_datasets(
+    config: DataConfig,
+    data: TrainValSplitData[Any],
+    loading: Loading,
+    tilt_axis: Literal["Y", "X", "Z"] = "Y",
+    validation_fraction: float = 0.1,
+    model_constraints: ModelConstraints | None = None,
+) -> tuple[CareamicsDataset[ImageStack], CareamicsDataset[ImageStack]]:
+    """Create datasets with validation reserved along a tilt axis (cryoCARE).
+
+    Parameters
+    ----------
+    config : DataConfig
+        Data configuration. It must describe a training dataset using stratified
+        patching.
+    data : TrainValSplitData
+        Training data and optional targets.
+    loading : ReadFuncLoading or ImageStackLoading or None
+        Loading specification for the input, target, and optional mask data.
+    tilt_axis : str, default="Y"
+        Axis along which to split the volumes. Must be `"Z"`, `"Y"`, or `"X"`.
+    validation_fraction : float, default=0.1
+        Approximate fraction of the selected axis reserved for validation.
+    model_constraints : ModelConstraints, optional
+        If provided, validate the data shapes against the model constraints.
+
+    Returns
+    -------
+    tuple of CareamicsDataset
+        Training and validation datasets.
+
+    Raises
+    ------
+    ValueError
+        If the configuration is not for training or does not use stratified patching.
+    """
+    if config.mode != "training":
+        raise ValueError(
+            f"CAREamicsDataModule configured for {config.mode} cannot be used for "
+            "training. Please create a new CAREamicsDataModule with a configuration "
+            "with mode='training'."
+        )
+    if config.patching.name != "stratified":
+        raise ValueError(
+            "Tilt-axis validation splitting is only compatible with stratified "
+            f"patching. Found {config.patching.name} patching in the configuration."
+        )
+
+    train_dataset = create_train_dataset(
+        config=config,
+        data=data,
+        loading=loading,
+        model_constraints=model_constraints,
+    )
+
+    if not isinstance(train_dataset.patch_constructor, BasicPatchConstr):
+        raise NotImplementedError(
+            "Tilt-axis validation splitting is currently only implemented for basic "
+            "patch construction."
+        )
+    train_patching = train_dataset.patch_constructor.patching_strategy
+    assert isinstance(train_patching, StratifiedPatching)
+
+    train_patching, val_patching = create_tilt_axis_split(
+        train_patching,
+        tilt_axis=tilt_axis,
+        validation_fraction=validation_fraction,
+    )
+
+    patch_constructor = BasicPatchConstr(
+        patching_strategy=val_patching,
+        input_extractor=train_dataset.patch_constructor.input_extractor,
+        target_extractor=train_dataset.patch_constructor.target_extractor,
+        channels=config.channels,
+    )
+    val_dataset: CareamicsDataset[ImageStack] = CareamicsDataset(
+        data_config=config.convert_mode("validating"),
+        patch_constructor=patch_constructor,
+        model_constraints=model_constraints,
+    )
+    return train_dataset, val_dataset
+
+
 def create_pred_dataset(
     config: DataConfig,
     data: PredData[Any],
@@ -558,6 +649,9 @@ def select_image_stack_loader(
                 zarr_backend=zarr_backend,
                 ome_scale=ome_scale,
             )
+        case SupportedData.MRC:
+            # TODO: in_memory or not
+            return load_mrcs
         case SupportedData.CZI:
             # TODO: in_memory or not
             return load_czis

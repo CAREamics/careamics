@@ -153,7 +153,6 @@ def test_t1_construct_patch(
         patching_strategy,
         multiplexed_target_extractor,
         multiscale_count,
-        "reflect",
         alpha_ranges,
         uncorrelated_channel_prob,
         channels,
@@ -223,8 +222,8 @@ def test_t2_construct_patch(
     patch_constructor = IndependentTargetsMsPatchConstr(
         separate_patching_strategies,
         separate_target_extractors,
+        PATCH_SIZE,
         multiscale_count,
-        "reflect",
         alpha_ranges,
         rng=rng,
     )
@@ -277,7 +276,6 @@ def test_t3_construct_patch(
         input_target_extractor,
         multiplexed_target_extractor,
         multiscale_count,
-        "reflect",
     )
 
     # values for testing
@@ -319,7 +317,6 @@ def test_pred_construct_patch(
         patching_strategy,
         input_target_extractor,
         multiscale_count,
-        "reflect",
     )
 
     # test each index

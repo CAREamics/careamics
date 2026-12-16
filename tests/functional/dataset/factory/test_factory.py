@@ -10,6 +10,7 @@ from tests.utils import (
 
 from careamics.config.data.data_config import DataConfig
 from careamics.dataset.factory import (
+    TrainValData,
     TrainValSplitData,
     create_train_dataset,
 )
@@ -105,3 +106,12 @@ def test_filter_background_w_mask(
     assert_expected_pixel_probability(
         patching, data_shapes, patch_size, mean_expected_prob
     )
+
+
+def test_create_train_dataset_requires_train_data() -> None:
+    """Test that a training dataset cannot be created without training data."""
+    config = DataConfig(**data_config_dict_testing(mode="training"))
+    data = TrainValData(train_data=None)
+
+    with pytest.raises(ValueError, match="train_data"):
+        create_train_dataset(config, data, loading=None)

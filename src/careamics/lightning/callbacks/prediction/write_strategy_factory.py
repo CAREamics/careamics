@@ -7,6 +7,8 @@ from careamics.dataset.image_stack.zarr_access import ZarrBackend, create_zarr_a
 from careamics.image_io import SupportedWriteType, WriteFunc, get_write_func
 
 from .image_write_strategy import ImageWriteStrategy
+from .mrc_image_write_strategy import MrcImageWriteStrategy
+from .mrc_tile_write_strategy import MrcTileWriteStrategy
 from .tile_write_strategy import TileWriteStrategy
 from .write_strategy import WriteStrategy
 from .zarr import ZarrImageWriteStrategy, ZarrTileWriteStrategy
@@ -62,20 +64,22 @@ def create_write_strategy(
         write_func_kwargs = {}
 
     write_strategy: WriteStrategy
-    if not tiled and write_type == "zarr":
-        write_strategy = ZarrImageWriteStrategy()
-    elif not tiled:
-        write_func = select_write_func(write_type=write_type, write_func=write_func)
-        write_extension = select_write_extension(
-            write_type=write_type, write_extension=write_extension
-        )
-        write_strategy = ImageWriteStrategy(
-            write_func=write_func,
-            write_extension=write_extension,
-            write_func_kwargs=write_func_kwargs,
-        )
+    if not tiled:
+        if write_type == "mrc":
+            write_strategy = MrcImageWriteStrategy()
+        elif write_type == "zarr":
+            write_strategy = ZarrImageWriteStrategy()
+        else:
+            write_func = select_write_func(write_type=write_type, write_func=write_func)
+            write_extension = select_write_extension(
+                write_type=write_type, write_extension=write_extension
+            )
+            write_strategy = ImageWriteStrategy(
+                write_func=write_func,
+                write_extension=write_extension,
+                write_func_kwargs=write_func_kwargs,
+            )
     else:
-        # select CacheTiles or ZarrTiles
         write_strategy = _create_tiled_write_strategy(
             write_type=write_type,
             write_func=write_func,
@@ -102,7 +106,7 @@ def _create_tiled_write_strategy(
 
     Parameters
     ----------
-    write_type : {"tiff", "zarr", "custom"}
+    write_type : {"tiff", "zarr", "mrc", "custom"}
         The data type to save as, includes custom.
     write_func : WriteFunc, optional
         If a known `write_type` is selected this argument is ignored. For a custom
@@ -128,6 +132,8 @@ def _create_tiled_write_strategy(
     """
     if write_type == "zarr":
         return ZarrTileWriteStrategy(access=create_zarr_access(zarr_backend))
+    elif write_type == "mrc":
+        return MrcTileWriteStrategy()
     else:
         write_func = select_write_func(write_type=write_type, write_func=write_func)
         write_extension = select_write_extension(

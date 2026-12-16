@@ -98,11 +98,18 @@ def _create_axes(
         if axes in ["X", "Y", "Z"]:
             if is_input:
                 axes_model.append(
-                    SpaceInputAxis(id=AxisId(axes.lower()), size=array.shape[2 + ind])
+                    SpaceInputAxis(
+                        id=AxisId(axes.lower()),
+                        size=array.shape[2 + ind],
+                        concatenable=False,
+                    )
                 )
             else:
                 axes_model.append(
-                    SpaceOutputAxis(id=AxisId(axes.lower()), size=array.shape[2 + ind])
+                    SpaceOutputAxis(
+                        id=AxisId(axes.lower()),
+                        size=array.shape[2 + ind],
+                    ),
                 )
 
     return axes_model
