@@ -1,7 +1,9 @@
 """I/O functions for Configuration objects."""
 
+from __future__ import annotations
+
 from pathlib import Path
-from typing import Union
+from typing import Any, Union
 
 import yaml
 
@@ -42,7 +44,7 @@ def load_configuration(path: Union[str, Path]) -> Config:
     return instantiate_config(dictionary)
 
 
-def save_configuration(config: Configuration, path: Union[str, Path]) -> Path:
+def save_configuration(config: Configuration[Any, Any], path: Union[str, Path]) -> Path:
     """
     Save configuration to path.
 

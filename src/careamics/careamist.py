@@ -1,5 +1,7 @@
 """Main interface for training and predicting with CAREamics."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
@@ -14,9 +16,14 @@ from .config.cryocare_configuration import CryoCAREConfiguration
 from .config.data import DataInputFormat
 from .config.hdn_configuration import HDNConfiguration
 from .config.microsplit_configuration import MicroSplitConfiguration
-from .config.support import SupportedLogger
+from .config.support import SupportedLogger, SupportedWriteType
 from .config.utils.configuration_io import load_configuration
-from .dataset.factory import ImageStackLoading, Loading, ReadFuncLoading
+from .dataset.factory import (
+    ImageStackLoading,
+    IndependentTargets,
+    Loading,
+    ReadFuncLoading,
+)
 from .dataset.image_region_data import ImageRegionData
 from .image_io import WriteFunc
 from .lightning.callbacks import (
@@ -41,7 +48,7 @@ from .lightning.utils import (
 )
 from .model_io.bmz_io import load_from_bmz
 from .models import get_model_constraints
-from .models.lvae.noise_models import MultiChannelNoiseModel
+from .noise_model import MultiChannelNoiseModel
 from .utils import get_logger, get_run_version
 from .utils.checkpointing import get_default_checkpoint_type, read_checkpoint_record
 from .utils.reshape_array import reshape_array
@@ -68,7 +75,7 @@ ConfigurationType = (
     | MicroSplitConfiguration
 )
 
-DataOutputFormat = Literal["tiff", "zarr", "custom"]
+DataOutputFormat = Literal["tiff", "zarr", "mrc", "custom"]
 
 
 class CAREamist:
@@ -268,9 +275,12 @@ class CAREamist:
         if write_type is not None:
             return write_type
 
-        # config data type can be custom or czi, we support only zarr and tiff
-        # writing if no writing function is passed
-        return "zarr" if data_type == "zarr" else "tiff"
+        # TODO from py312 we can do `datatype in SupportedWriteType`
+        return (
+            SupportedWriteType(data_type).value
+            if data_type in list(SupportedWriteType)
+            else "tiff"
+        )
 
     @staticmethod
     def _predict_in_memory(
@@ -485,7 +495,7 @@ class CAREamist:
         dl_logger: str | None,
         experiment_name: str,
         work_dir: Path,
-        config: Configuration,
+        config: Configuration[Any, Any],
         version: int = 0,
     ) -> CoLogger:
         """Create the logger for the experiment.
@@ -582,9 +592,9 @@ class CAREamist:
         *,
         # BASIC PARAMS
         train_data: InputVar | None = None,
-        train_data_target: InputVar | None = None,
+        train_data_target: InputVar | IndependentTargets[InputVar] | None = None,
         val_data: InputVar | None = None,
-        val_data_target: InputVar | None = None,
+        val_data_target: InputVar | IndependentTargets[InputVar] | None = None,
         # ADVANCED PARAMS
         filtering_mask: InputVar | None = None,
         loading: ReadFuncLoading | None = None,
@@ -626,14 +636,19 @@ class CAREamist:
         Parameters
         ----------
         train_data : pathlib.Path, str, numpy.ndarray, or sequence of these, optional
-            Training data, by default None.
+            Training data, by default None. For MicroSplit, if None, the input is
+            synthesized from `train_data_target`.
         train_data_target : pathlib.Path, str, numpy.ndarray, or sequence of these
-            Training target data, by default None.
+            Training target data, by default None. For MicroSplit without
+            `train_data`, either multiplexed target channels or `IndependentTargets`
+            holding one source per target channel.
         val_data : pathlib.Path, str, numpy.ndarray, or sequence of these, optional
             Validation data. If not provided, `data_config.n_val_patches` patches will
             selected from the training data for validation.
         val_data_target : pathlib.Path, str, numpy.ndarray, or sequence of these
-            Validation target data, by default None.
+            Validation target data, by default None. For MicroSplit without
+            `val_data`, either multiplexed target channels or `IndependentTargets`
+            holding one source per target channel.
         filtering_mask : pathlib.Path, str, numpy.ndarray, or sequence of these
             Filtering mask for coordinate-based patch filtering, by default None.
         loading : Loading, default=None
@@ -650,7 +665,7 @@ class CAREamist:
         ValueError
             If train_data is not provided.
         """
-        if train_data is None:
+        if train_data is None and not isinstance(self.config, MicroSplitConfiguration):
             raise ValueError("Training data must be provided. Provide `train_data`.")
 
         if noise_model is not None:
@@ -1264,7 +1279,7 @@ class CAREamist:
         output_axes : str | None, default=None
             Output axes used for reshaping prediction. If None, uses `target_axes` from
             the training configuration.
-        data_type : {"array", "tiff", "czi", "zarr", "custom"}, optional
+        data_type : DataInputFormat, optional
             Type of the input data.
         num_workers : int, optional
             Number of workers for the dataloader, by default None.

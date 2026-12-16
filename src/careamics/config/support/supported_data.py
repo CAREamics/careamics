@@ -6,6 +6,24 @@ from enum import StrEnum
 from typing import Union
 
 
+class SupportedWriteType(StrEnum):
+    """Supported data types.
+
+    Attributes
+    ----------
+    TIFF : str
+        TIFF image data.
+    ZARR : str
+        Zarr data.
+    MRC : str
+        MRC data.
+    """
+
+    TIFF = "tiff"
+    ZARR = "zarr"
+    MRC = "mrc"
+
+
 class SupportedData(StrEnum):
     """Supported data types.
 
@@ -19,6 +37,8 @@ class SupportedData(StrEnum):
         CZI image data.
     ZARR : str
         Zarr data.
+    MRC : str
+        MRC data.
     CUSTOM : str
         Custom data.
     """

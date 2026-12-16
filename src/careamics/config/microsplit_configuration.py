@@ -20,7 +20,7 @@ from careamics.config.validators.training_validators import (
 from .configuration import Configuration
 
 
-class MicroSplitConfiguration(Configuration):
+class MicroSplitConfiguration(Configuration[MicroSplitAlgorithm, MicroSplitDataConfig]):
     """MicroSplit-specific configuration.
 
     Overrides the UNet-specific validators of `Configuration`, which are not
@@ -28,10 +28,10 @@ class MicroSplitConfiguration(Configuration):
     MicroSplit data configuration.
     """
 
-    algorithm_config: MicroSplitAlgorithm
     data_config: Annotated[
         MicroSplitDataConfig, AfterValidator(normalization_supported)
     ]
+    """MicroSplit data configuration."""
 
     @model_validator(mode="after")
     def validate_patch_against_model(self: Self) -> Self:

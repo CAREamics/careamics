@@ -1,7 +1,7 @@
 """Patch constructors for MicroSplit dataset modes."""
 
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -36,8 +36,6 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
         Extractor for multiplexed target channels.
     multiscale_count : int
         Number of lateral context inputs.
-    padding_mode : {"reflect", "wrap"}
-        Padding mode used when lateral context extends beyond image boundaries.
     alpha_ranges : Sequence[tuple[float, float]] or None
         Sampling ranges for channel mixing weights. If `None`, every channel gets a
         fixed weight of `1 / n_channels`.
@@ -54,7 +52,6 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
         patching_strategy: Patching,
         target_extractor: PatchExtractor[Any],
         multiscale_count: int,
-        padding_mode: Literal["reflect", "wrap"],
         alpha_ranges: Sequence[tuple[float, float]] | None,
         uncorrelated_channel_prob: float,
         channels: Sequence[int] | None = None,
@@ -70,8 +67,6 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
             Extractor for jointly acquired target channels.
         multiscale_count : int
             Number of lateral context inputs.
-        padding_mode : {"reflect", "wrap"}
-            Padding mode used when lateral context extends beyond image boundaries.
         alpha_ranges : Sequence[tuple[float, float]] | None
             Sampling ranges for channel mixing weights. If `None`, every channel gets
             a fixed weight of `1 / n_channels`.
@@ -90,7 +85,6 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
         self.channels = channels
         self.alpha_ranges = alpha_ranges
         self.multiscale_count = multiscale_count
-        self.padding_mode: Literal["reflect", "wrap"] = padding_mode
         self.uncorrelated_channel_prob = uncorrelated_channel_prob
 
     @property
@@ -166,7 +160,6 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
                 channels=self.channels,
                 principal_channel=0,
                 multiscale_count=self.multiscale_count,
-                padding_mode=self.padding_mode,
             )
         else:
             patch_spec = self.patching_strategy.get_patch_spec(index)
@@ -175,7 +168,6 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
                 **patch_spec,
                 channels=self.channels,
                 multiscale_count=self.multiscale_count,
-                padding_mode=self.padding_mode,
             )
         # patch has axes CL(Z)YX
 
@@ -290,10 +282,10 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
         One patching strategy per target structure source.
     target_extractors : Sequence[PatchExtractor]
         One extractor per target structure source.
+    patch_size : Sequence[int]
+        Spatial patch size used for training.
     multiscale_count : int
         Number of lateral context inputs.
-    padding_mode : {"reflect", "wrap"}
-        Padding mode used when lateral context extends beyond image boundaries.
     alpha_ranges : Sequence[tuple[float, float]] or None
         Sampling ranges for channel mixing weights. If `None`, every target source
         gets a fixed weight of `1 / n_channels`.
@@ -305,8 +297,8 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
         self,
         patching_strategies: Sequence[Patching],
         target_extractors: Sequence[PatchExtractor[Any]],
+        patch_size: Sequence[int],
         multiscale_count: int,
-        padding_mode: Literal["reflect", "wrap"],
         alpha_ranges: Sequence[tuple[float, float]] | None,
         rng: np.random.Generator | None = None,
     ):
@@ -318,23 +310,29 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             One patching strategy per target structure source.
         target_extractors : Sequence[PatchExtractor]
             One extractor per target structure source.
+        patch_size : Sequence[int]
+            Spatial patch size used for training.
         multiscale_count : int
             Number of lateral context inputs.
-        padding_mode : {"reflect", "wrap"}
-            Padding mode used when lateral context extends beyond image boundaries.
         alpha_ranges : Sequence[tuple[float, float]] or None
             Sampling ranges for channel mixing weights. If `None`, every target source
             gets a fixed weight of `1 / n_channels`.
         rng : numpy.random.Generator or None, default=None
             Random number generator. If `None`, a default generator is created.
+
+        Raises
+        ------
+        ValueError
+            If a target source has more than one channel, or a spatial dimension
+            smaller than the patch size.
         """
+        _validate_independent_target_extractors(target_extractors, patch_size)
         self.rng = rng if rng is not None else np.random.default_rng()
 
         self.patching_strategies = patching_strategies
         self.target_extractors = target_extractors
         self.multiscale_count = multiscale_count
         self.alpha_ranges = alpha_ranges
-        self.padding_mode: Literal["reflect", "wrap"] = padding_mode
 
         self.principal_channel = np.argmax(
             [patching.n_patches for patching in self.patching_strategies]
@@ -369,9 +367,14 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
         Returns
         -------
         Sequence[Sequence[int]]
-            Target image shapes for the principal target source.
+            Target image shapes for the principal target source, with one channel per
+            target source.
         """
-        return self.target_extractors[self.principal_channel].shapes
+        n_channels = len(self.target_extractors)
+        return [
+            (shape[0], n_channels, *shape[2:])
+            for shape in self.target_extractors[self.principal_channel].shapes
+        ]
 
     def construct_patch(
         self, index: int
@@ -411,7 +414,6 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             channels=None,
             principal_channel=self.principal_channel,
             multiscale_count=self.multiscale_count,
-            padding_mode=self.padding_mode,
         )
         input_patch, target_patch = _create_input_target(
             patch, self.alpha_ranges, self.rng
@@ -504,6 +506,52 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
         )
 
 
+def _validate_independent_target_extractors(
+    target_extractors: Sequence[PatchExtractor[Any]],
+    patch_size: Sequence[int],
+) -> None:
+    """Validate independent target sources against the training patch size.
+
+    Parameters
+    ----------
+    target_extractors : Sequence of PatchExtractor
+        One extractor per target source.
+    patch_size : Sequence of int
+        Spatial patch size.
+
+    Raises
+    ------
+    ValueError
+        If a source has more than one channel, or a spatial dimension smaller than
+        the patch size.
+    """
+    multi_channel_shapes = [
+        tuple(shape)
+        for extractor in target_extractors
+        for shape in extractor.shapes
+        if shape[1] != 1
+    ]
+    if multi_channel_shapes:
+        raise ValueError(
+            "MicroSplit independent-target mode requires single-channel sources, "
+            f"got shapes {multi_channel_shapes}."
+        )
+
+    required_patch_size = np.asarray(patch_size)
+    faulty_shapes = [
+        shape
+        for extractor in target_extractors
+        for shape in extractor.shapes
+        if (required_patch_size > np.asarray(shape[2:])).any()
+    ]
+    if faulty_shapes:
+        raise ValueError(
+            "Not all images sizes are greater or equal than the patch size for "
+            "training and validation. Got the following shapes for images that are "
+            f"too small: {faulty_shapes}."
+        )
+
+
 # real target image and input images
 # Corresponds to training-mode-iii in the MicroSplit paper
 class PairedInputTargetMsPatchConstr(PatchConstr):
@@ -519,8 +567,6 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
         Extractor for target images.
     multiscale_count : int
         Number of lateral context inputs.
-    padding_mode : {"reflect", "wrap"}
-        Padding mode used when lateral context extends beyond image boundaries.
     """
 
     def __init__(
@@ -529,7 +575,6 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
         input_extractor: PatchExtractor[Any],
         target_extractor: PatchExtractor[Any],
         multiscale_count: int,
-        padding_mode: Literal["reflect", "wrap"],
     ):
         """Initialize the training mode III patch constructor.
 
@@ -543,14 +588,11 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
             Extractor for target images.
         multiscale_count : int
             Number of lateral context inputs.
-        padding_mode : {"reflect", "wrap"}
-            Padding mode used when lateral context extends beyond image boundaries.
         """
         self.patching_strategy = patching_strategy
         self.input_extractor = input_extractor
         self.target_extractor = target_extractor
         self.multiscale_count = multiscale_count
-        self.padding_mode: Literal["reflect", "wrap"] = padding_mode
 
     @property
     def n_patches(self) -> int:
@@ -612,7 +654,6 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
             **patch_spec,
             channels=None,
             multiscale_count=self.multiscale_count,
-            padding_mode=self.padding_mode,
         )
         input_patch = input_patch.squeeze(0)  # output is CL(Z)YX
         target_patch = self.target_extractor.extract_patch(**patch_spec)
@@ -700,8 +741,6 @@ class PredMsPatchConstr(PatchConstr):
         Extractor for prediction input images.
     multiscale_count : int
         Number of lateral context inputs.
-    padding_mode : {"reflect", "wrap"}
-        Padding mode used when lateral context extends beyond image boundaries.
     """
 
     # prediction - input only
@@ -710,7 +749,6 @@ class PredMsPatchConstr(PatchConstr):
         patching_strategy: Patching,
         input_extractor: PatchExtractor[Any],
         multiscale_count: int,
-        padding_mode: Literal["reflect", "wrap"],
     ):
         """Initialize the prediction patch constructor.
 
@@ -722,13 +760,10 @@ class PredMsPatchConstr(PatchConstr):
             Extractor for prediction input images.
         multiscale_count : int
             Number of lateral context inputs.
-        padding_mode : {"reflect", "wrap"}
-            Padding mode used when lateral context extends beyond image boundaries.
         """
         self.patching_strategy = patching_strategy
         self.input_extractor = input_extractor
         self.multiscale_count = multiscale_count
-        self.padding_mode: Literal["reflect", "wrap"] = padding_mode
 
     @property
     def n_patches(self) -> int:
@@ -790,7 +825,6 @@ class PredMsPatchConstr(PatchConstr):
             patch_size=patch_spec["patch_size"],
             channels=None,
             multiscale_count=self.multiscale_count,
-            padding_mode=self.padding_mode,
         )
         input_patch = input_patch.squeeze(0)  # output is CL(Z)YX
         return input_patch, None, patch_spec
@@ -936,7 +970,6 @@ def _construct_uncorrelated_patch(
     channels: Sequence[int] | None,
     principal_channel: int,
     multiscale_count: int,
-    padding_mode: Literal["reflect", "wrap"] = "reflect",
 ) -> tuple[NDArray[Any], UncorrelatedPatchSpecs]:
     """Construct a patch from channel patches sampled at different locations.
 
@@ -954,8 +987,6 @@ def _construct_uncorrelated_patch(
         Index of the channel whose patch specification is used as the primary region.
     multiscale_count : int
         Number of lateral context inputs.
-    padding_mode : {"reflect", "wrap"}, default="reflect"
-        Padding mode used when lateral context extends beyond image boundaries.
 
     Returns
     -------
@@ -979,16 +1010,13 @@ def _construct_uncorrelated_patch(
                 **patch_specs[c_idx],
                 channels=[original_c_idx],
                 multiscale_count=multiscale_count,
-                padding_mode=padding_mode,
             )
         else:
             patch[[c_idx]] = _extract_lc_patch(
                 extractor[c_idx],
                 **patch_specs[c_idx],
-                # TODO: guard that sequence of extractors each have n_channels==1
                 channels=None,
                 multiscale_count=multiscale_count,
-                padding_mode=padding_mode,
             )
     uncorr_patch_specs = UncorrelatedPatchSpecs(
         **patch_specs[principal_channel],
@@ -1008,7 +1036,6 @@ def _extract_lc_patch(
     coords: Sequence[int],
     patch_size: Sequence[int],
     multiscale_count: int,
-    padding_mode: Literal["reflect", "wrap"] = "reflect",
 ) -> NDArray[Any]:
     """Extract a patch with lateral context inputs.
 
@@ -1028,8 +1055,6 @@ def _extract_lc_patch(
         Spatial size of the native-scale patch.
     multiscale_count : int
         Number of lateral context inputs.
-    padding_mode : {"reflect", "wrap"}, default="reflect"
-        Padding mode used when lateral context extends beyond image boundaries.
 
     Returns
     -------
@@ -1069,7 +1094,7 @@ def _extract_lc_patch(
     final_lc_patch = np.pad(
         final_lc_patch,
         pad_width,
-        mode=padding_mode,
+        mode="reflect",
     )
 
     patch = np.zeros((n_channels, multiscale_count, *patch_size), dtype=np.float32)
