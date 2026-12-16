@@ -31,9 +31,9 @@ class GaussianMixtureNoiseModel(nn.Module):
 
     Attributes
     ----------
-    min_signal : float
+    min_signal : torch.Tensor
         Minimum signal intensity expected in the image.
-    max_signal : float
+    max_signal : torch.Tensor
         Maximum signal intensity expected in the image.
     weight : torch.nn.Parameter
         A [3*n_gaussian, n_coeff] sized array containing the values of the weights
@@ -51,19 +51,17 @@ class GaussianMixtureNoiseModel(nn.Module):
         Number of coefficients to describe the functional relationship between gaussian
         parameters and the signal. 2 implies a linear, 3 implies a quadratic
         relationship and so on.
-    device: device
-        GPU device.
-    min_sigma: float
+    min_sigma: torch.Tensor
         All values of `standard deviation` below this are clamped to this value.
     """
 
-    # buffers registered in __init__, annotated for mypy
+    # parameter and buffers registered in __init__, annotated for type checkers
+    weight: nn.Parameter
     min_signal: torch.Tensor
     max_signal: torch.Tensor
     min_sigma: torch.Tensor
     tolerance: torch.Tensor
 
-    # TODO training a NM relies on getting a clean data(N2V e.g,)
     def __init__(self, config: GaussianMixtureNMConfig) -> None:
         """Constructor.
 
@@ -96,8 +94,7 @@ class GaussianMixtureNoiseModel(nn.Module):
         self.n_gaussian = weight.shape[0] // 3
         self.n_coeff = weight.shape[1]
 
-        self.register_parameter("weight", nn.Parameter(weight))
-        self._set_model_mode(mode="prediction")
+        self.register_parameter("weight", nn.Parameter(weight, requires_grad=False))
 
         # Normalization state
         self.is_normalized: bool = False
@@ -165,8 +162,8 @@ class GaussianMixtureNoiseModel(nn.Module):
         new.normalization_std = d
         return new
 
+    @staticmethod
     def _initialize_weights(
-        self,
         n_gaussian: int,
         n_coeff: int,
         max_signal: torch.Tensor,
@@ -196,19 +193,6 @@ class GaussianMixtureNoiseModel(nn.Module):
         ).float()
         return weight
 
-    def _set_model_mode(self, mode: str) -> None:
-        """Set `requires_grad` on the weights depending on the mode.
-
-        Parameters
-        ----------
-        mode : str
-            Either "train" or "prediction".
-        """
-        if mode == "train":
-            self.weight.requires_grad = True
-        else:
-            self.weight.requires_grad = False
-
     def polynomial_regressor(
         self, weight_params: torch.Tensor, signals: torch.Tensor
     ) -> torch.Tensor:
@@ -227,12 +211,6 @@ class GaussianMixtureNoiseModel(nn.Module):
             Corresponds to either of mean, std or weight, evaluated at `signals`.
         """
         value = torch.zeros_like(signals)
-        device = (
-            value.device
-        )  # TODO the whole device handling in this class needs to be refactored
-        weight_params = weight_params.to(device)
-        self.min_signal = self.min_signal.to(device)
-        self.max_signal = self.max_signal.to(device)
         for i in range(weight_params.shape[0]):
             value += weight_params[i] * (
                 ((signals - self.min_signal) / (self.max_signal - self.min_signal)) ** i
@@ -325,12 +303,7 @@ class GaussianMixtureNoiseModel(nn.Module):
         mu = []
         sigma = []
         alpha = []
-        kernels = self.weight.shape[0] // 3
-        device = signals.device
-        self.min_signal = self.min_signal.to(device)
-        self.max_signal = self.max_signal.to(device)
-        self.min_sigma = self.min_sigma.to(device)
-        self.tolerance = self.tolerance.to(device)
+        kernels = self.n_gaussian
         for num in range(kernels):
             mu.append(self.polynomial_regressor(self.weight[num, :], signals))
             expval = torch.exp(self.weight[kernels + num, :])
@@ -371,28 +344,6 @@ class GaussianMixtureNoiseModel(nn.Module):
             noise_model.append(alpha[k])
 
         return noise_model
-
-    @staticmethod
-    def _fast_shuffle(series: torch.Tensor, num: int) -> torch.Tensor:
-        """Shuffle the inputs randomly `num` times.
-
-        Parameters
-        ----------
-        series : torch.Tensor
-            Input tensor to shuffle along the first dimension.
-        num : int
-            Number of times to shuffle.
-
-        Returns
-        -------
-        torch.Tensor
-            The shuffled tensor.
-        """
-        length = series.shape[0]
-        for _ in range(num):
-            idx = torch.randperm(length)
-            series = series[idx, :]
-        return series
 
     def get_signal_observation_pairs(
         self,
@@ -435,7 +386,7 @@ class GaussianMixtureNoiseModel(nn.Module):
         ]
         sig_obs_pairs = sig_obs_pairs.astype(np.float32)
         sig_obs_pairs = torch.from_numpy(sig_obs_pairs)
-        return self._fast_shuffle(sig_obs_pairs, 2)
+        return sig_obs_pairs[torch.randperm(sig_obs_pairs.shape[0])]
 
     def fit(
         self,
@@ -471,9 +422,9 @@ class GaussianMixtureNoiseModel(nn.Module):
         list[float]
             Training loss for each epoch.
         """
-        self._set_model_mode(mode="train")
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.to(device)
+        self.weight.requires_grad_(True)
         optimizer = torch.optim.Adam([self.weight], lr=learning_rate)
 
         sig_obs_pairs = self.get_signal_observation_pairs(
@@ -482,40 +433,43 @@ class GaussianMixtureNoiseModel(nn.Module):
 
         train_losses = []
         counter = 0
-        for t in range(n_epochs):
-            if (counter + 1) * batch_size >= sig_obs_pairs.shape[0]:
-                counter = 0
-                sig_obs_pairs = self._fast_shuffle(sig_obs_pairs, 1)
+        try:
+            for t in range(n_epochs):
+                if (counter + 1) * batch_size >= sig_obs_pairs.shape[0]:
+                    counter = 0
+                    sig_obs_pairs = sig_obs_pairs[
+                        torch.randperm(sig_obs_pairs.shape[0])
+                    ]
 
-            batch_vectors = sig_obs_pairs[
-                counter * batch_size : (counter + 1) * batch_size, :
-            ]
-            observations = batch_vectors[:, 1].to(device)
-            signals = batch_vectors[:, 0].to(device)
+                batch_vectors = sig_obs_pairs[
+                    counter * batch_size : (counter + 1) * batch_size, :
+                ]
+                observations = batch_vectors[:, 1].to(device)
+                signals = batch_vectors[:, 0].to(device)
 
-            p = self.likelihood(observations, signals)
+                p = self.likelihood(observations, signals)
 
-            joint_loss = torch.mean(-torch.log(p))
-            train_losses.append(joint_loss.item())
+                joint_loss = torch.mean(-torch.log(p))
+                train_losses.append(joint_loss.item())
 
-            if self.weight.isnan().any() or self.weight.isinf().any():
-                logger.warning(
-                    f"NaN or Inf detected in the weights. "
-                    f"Aborting training at epoch: {t}."
-                )
-                break
+                if self.weight.isnan().any() or self.weight.isinf().any():
+                    logger.warning(
+                        f"NaN or Inf detected in the weights. "
+                        f"Aborting training at epoch: {t}."
+                    )
+                    break
 
-            if t % 100 == 0:
-                last_losses = train_losses[-100:]
-                logger.info(f"Epoch {t}: mean loss {np.mean(last_losses):.4f}")
+                if t % 100 == 0:
+                    last_losses = train_losses[-100:]
+                    logger.info(f"Epoch {t}: mean loss {np.mean(last_losses):.4f}")
 
-            optimizer.zero_grad()
-            joint_loss.backward()
-            optimizer.step()
-            counter += 1
-
-        self._set_model_mode(mode="prediction")
-        self.to(torch.device("cpu"))
+                optimizer.zero_grad()
+                joint_loss.backward()
+                optimizer.step()
+                counter += 1
+        finally:
+            self.weight.requires_grad_(False)
+            self.to(torch.device("cpu"))
         return train_losses
 
     def sample_observation_from_signal(self, signal: NDArray) -> NDArray:
@@ -530,67 +484,38 @@ class GaussianMixtureNoiseModel(nn.Module):
         Parameters
         ----------
         signal : NDArray
-            Clean signal data. Can be 2D (Y, X) or higher dimensional.
-            For 3D+ arrays, sampling is performed independently for each 2D slice.
+            Clean signal data, at least 2D.
 
         Returns
         -------
         NDArray
             Sampled noisy observation with same shape as input signal.
+
+        Raises
+        ------
+        ValueError
+            If `signal` has fewer than 2 dimensions.
         """
         if signal.ndim < 2:
             raise ValueError(f"Signal must be at least 2D, got {signal.ndim}D")
 
-        if signal.ndim == 2:
-            return self._sample_2d(signal)
-
-        original_shape = signal.shape
-        flat_signal = signal.reshape(-1, *signal.shape[-2:])
-        samples = np.stack([self._sample_2d(s) for s in flat_signal], axis=0)
-        return samples.reshape(original_shape)
-
-    def _sample_2d(self, signal: NDArray) -> NDArray:
-        """Sample noisy observation for a single 2D image.
-
-        Parameters
-        ----------
-        signal : NDArray
-            Clean 2D signal data with shape (Y, X).
-
-        Returns
-        -------
-        NDArray
-            Sampled noisy observation with shape (Y, X).
-        """
-        signal_tensor = torch.from_numpy(signal).to(torch.float32)
-        height, width = signal_tensor.shape
-
+        signal_tensor = torch.as_tensor(
+            signal, dtype=torch.float32, device=self.weight.device
+        )
         with torch.no_grad():
             gaussian_params = self.get_gaussian_parameters(signal_tensor)
-            means = np.array(gaussian_params[: self.n_gaussian])
-            stds = np.array(gaussian_params[self.n_gaussian : self.n_gaussian * 2])
-            alphas = np.array(gaussian_params[self.n_gaussian * 2 :])
+        k = self.n_gaussian
+        means = torch.stack(gaussian_params[:k]).cpu().numpy()
+        stds = torch.stack(gaussian_params[k : 2 * k]).cpu().numpy()
+        alphas = torch.stack(gaussian_params[2 * k :]).cpu().numpy()
 
-            if self.n_gaussian == 1:
-                observation = np.random.normal(
-                    loc=means[0], scale=stds[0], size=(height, width)
-                )
-            else:
-                uniform = np.random.rand(1, height, width)
-                cumulative_alphas = np.cumsum(alphas, axis=0)
-                selected_component = np.argmax(
-                    uniform < cumulative_alphas, axis=0, keepdims=True
-                )
-
-                selected_mus = np.take_along_axis(means, selected_component, axis=0)
-                selected_stds = np.take_along_axis(stds, selected_component, axis=0)
-                selected_mus = selected_mus.squeeze(0)
-                selected_stds = selected_stds.squeeze(0)
-
-                observation = np.random.normal(
-                    selected_mus, selected_stds, size=(height, width)
-                )
-        return observation
+        uniform = np.random.rand(1, *signal.shape)
+        selected_component = np.argmax(
+            uniform < np.cumsum(alphas, axis=0), axis=0, keepdims=True
+        )
+        selected_mus = np.take_along_axis(means, selected_component, axis=0)[0]
+        selected_stds = np.take_along_axis(stds, selected_component, axis=0)[0]
+        return np.random.normal(selected_mus, selected_stds)
 
     def save(self, path: str, name: str, channel_index: int | None = None) -> None:
         """Save the trained parameters on the noise model.
@@ -620,10 +545,10 @@ class GaussianMixtureNoiseModel(nn.Module):
             )
         os.makedirs(path, exist_ok=True)
         save_kwargs: dict = {
-            "trained_weight": self.weight.numpy(),
-            "min_signal": self.min_signal.numpy(),
-            "max_signal": self.max_signal.numpy(),
-            "min_sigma": self.min_sigma,
+            "trained_weight": self.weight.detach().cpu().numpy(),
+            "min_signal": self.min_signal.cpu().numpy(),
+            "max_signal": self.max_signal.cpu().numpy(),
+            "min_sigma": self.min_sigma.cpu().numpy(),
         }
         if channel_index is not None:
             save_kwargs["channel_index"] = np.array(channel_index)
