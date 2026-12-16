@@ -20,6 +20,7 @@ from careamics.config.losses import HDNLossConfig
 
 from .config_discriminators import instantiate_norm_config
 from .data_factory import create_data_configuration, list_spatial_augmentations
+from .factory_utils import resolve_n_channels
 from .training_factory import create_training_configuration, update_trainer_params
 
 
@@ -36,6 +37,7 @@ def create_hdn_config(
     n_val_patches: int = 8,
     use_noise_model: bool = False,
     supervised: bool = False,
+    n_channels: int | None = None,
     seed: int | None = None,
 ) -> HDNConfiguration:
     """Create a configuration for training HDN.
@@ -74,6 +76,8 @@ def create_hdn_config(
     supervised : bool, default=False
         Whether to train against target data. If `True`, `train_data_target` must
         be provided at training time, and `use_noise_model` must be `False`.
+    n_channels : int or None, default=None
+        Number of channels (in and out). Required if "C" is in `axes`.
     seed : int or None, default=None
         Random seed for reproducibility.
 
@@ -98,6 +102,7 @@ def create_advanced_hdn_config(
     n_val_patches: int = 8,
     use_noise_model: bool | None = None,
     supervised: bool = False,
+    n_channels: int | None = None,
     # advanced data parameters
     channels: Sequence[int] | None = None,
     normalization: NormalizationStr | NormalizationConfig = "mean_std",
@@ -151,6 +156,10 @@ def create_advanced_hdn_config(
     supervised : bool, default=False
         Whether to train against target data. If `True`, `train_data_target` must
         be provided at training time, and `use_noise_model` must be `False`.
+    n_channels : int or None, default=None
+        Number of channels (in and out). Required if "C" is in `axes` and `channels`
+        is `None`. If `channels` is specified, the number of channels is inferred
+        from its length.
     channels : sequence of int or None, default=None
         List of channels to use. If `None`, all channels are used.
     normalization : NormalizationStr or NormalizationConfig, default="mean_std"
@@ -161,7 +170,7 @@ def create_advanced_hdn_config(
         LVAE model parameters overriding the HDN defaults (`z_dims=[128, 128]`,
         `n_filters=32`, `encoder_dropout=0.0`,
         `decoder_dropout=0.0`, `nonlinearity="ReLU"`). Structural
-        parameters (`architecture`, `input_shape`, `output_channels`,
+        parameters (`architecture`, `input_shape`, `in_channels`, `output_channels`,
         `multiscale_count`, `encoder_conv_strides`, `decoder_conv_strides`,
         `predict_logvar`, `analytical_kl`, `enable_topdown_normalize_factor`,
         `encoder_first_conv_kernel`) are set by the algorithm and cannot be overridden
@@ -199,6 +208,7 @@ def create_advanced_hdn_config(
     HDNConfiguration
         Configuration for training HDN.
     """
+    n_channels = resolve_n_channels(axes, channels, n_channels)
     conv_strides = [1, 2, 2] if len(patch_size) == 3 else [2, 2]
 
     if loss is None:
@@ -230,7 +240,8 @@ def create_advanced_hdn_config(
         **(model_params or {}),
         "architecture": "LVAE",
         "input_shape": tuple(patch_size),
-        "output_channels": 1,
+        "in_channels": n_channels,
+        "output_channels": n_channels,
         "multiscale_count": 1,
         "encoder_conv_strides": conv_strides,
         "decoder_conv_strides": conv_strides,

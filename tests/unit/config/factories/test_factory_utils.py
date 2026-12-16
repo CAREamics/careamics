@@ -4,6 +4,7 @@ import pytest
 
 from careamics.config.factories.factory_utils import (
     assemble_augmentations,
+    resolve_n_channels,
     validate_input_channels,
 )
 from careamics.config.support import SupportedAugmentation
@@ -122,3 +123,24 @@ def test_assemble_augmentations(augs, seed):
 
     assert is_xy_flip == xy_flip
     assert is_rot_90 == rot_90
+
+
+@pytest.mark.parametrize(
+    "axes, channels, n_channels, expected",
+    [
+        ("YX", None, None, 1),
+        ("YX", None, 1, 1),
+        ("CYX", [0], None, 1),
+        ("CYX", [0, 2], None, 2),
+        ("CYX", None, 3, 3),
+        ("CYX", [0, 2], 2, 2),
+    ],
+)
+def test_resolve_n_channels(
+    axes: str,
+    channels: list[int] | None,
+    n_channels: int | None,
+    expected: int,
+) -> None:
+    """Test that the model channel count is resolved from `channels` or `n_channels`."""
+    assert resolve_n_channels(axes, channels, n_channels) == expected

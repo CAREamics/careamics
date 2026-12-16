@@ -2,26 +2,13 @@ import itertools
 
 import pytest
 
-from careamics.config.factories.n2v_factory import (
-    _validate_n2v_channel_dim,
-    create_advanced_n2v_config,
-)
+from careamics.config.factories.n2v_factory import create_advanced_n2v_config
 from careamics.config.support import SupportedPixelManipulation, SupportedStructAxis
 
 # TODO structn2v no augs, strucn2v
 
 
 # --- List of test parameters
-
-VALID_CH_CASES = [
-    # axes, channels, n_channels, expected
-    ("YX", None, None, 1),
-    ("YX", None, 1, 1),
-    ("CYX", [0], None, 1),
-    ("CYX", [0, 2], None, 2),
-    ("CYX", None, 3, 3),
-    ("CYX", [0, 2], 2, 2),
-]
 
 USE_N2V2 = [True, False]
 
@@ -30,19 +17,6 @@ STRUCT_AXES = [a.value for a in SupportedStructAxis] + ["none"]
 MONITOR_METRIC = ["train_loss", "train_loss_epoch", "val_loss"]
 
 # --- Unit tests
-
-
-@pytest.mark.parametrize(
-    "axes,channels,n_channels,expected",
-    VALID_CH_CASES,
-)
-def test_validate_n2v_channel_dim_valid_cases(
-    axes: str,
-    channels: list[int] | None,
-    n_channels: int | None,
-    expected: int,
-) -> None:
-    assert _validate_n2v_channel_dim(axes, channels, n_channels) == expected
 
 
 @pytest.mark.parametrize(

@@ -29,12 +29,15 @@ def model_without_multiscale(model: LVAEConfig) -> LVAEConfig:
         If the model has a multiscale count greater than 1.
     """
     if model.multiscale_count > 1:
-        raise ValueError("Algorithm `hdn` does not support multiscale models.")
+        raise ValueError(
+            "Selected algorithm does not support multiscale, also refered to as "
+            "lateral context."
+        )
     return model
 
 
-def model_with_single_output_channel(model: LVAEConfig) -> LVAEConfig:
-    """Validate that the LVAE model has a single output channel.
+def model_with_single_input_channel(model: LVAEConfig) -> LVAEConfig:
+    """Validate that the LVAE model has a single input channel.
 
     Parameters
     ----------
@@ -49,13 +52,10 @@ def model_with_single_output_channel(model: LVAEConfig) -> LVAEConfig:
     Raises
     ------
     ValueError
-        If the model has more than one output channel.
+        If the model has more than one input channel.
     """
-    if model.output_channels != 1:
-        raise ValueError(
-            f"Number of output channels ({model.output_channels}) must be 1 "
-            "for algorithm `hdn`."
-        )
+    if model.in_channels != 1:
+        raise ValueError(f"Number of input channels ({model.in_channels}) must be 1.")
     return model
 
 

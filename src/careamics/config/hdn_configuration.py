@@ -1,8 +1,6 @@
 """Configuration for HDN."""
 
-from typing import Self
-
-from pydantic import ValidationInfo, field_validator, model_validator
+from pydantic import ValidationInfo, field_validator
 
 from careamics.config.algorithms import HDNAlgorithm
 from careamics.config.lightning.training_configuration import TrainingConfig
@@ -14,29 +12,7 @@ from .configuration import Configuration
 
 
 class HDNConfiguration(Configuration[HDNAlgorithm]):
-    """HDN-specific configuration.
-
-    Overrides the UNet-specific validators of `Configuration`, which are not
-    applicable to LVAE models.
-    """
-
-    @model_validator(mode="after")
-    def validate_norm_against_channels(self: Self) -> Self:
-        """Validate that normalization sizes match the LVAE channels.
-
-        Returns
-        -------
-        Self
-            Validated configuration.
-        """
-        n_in = (
-            len(self.data_config.channels)
-            if self.data_config.channels is not None
-            else 1
-        )
-        n_out = self.algorithm_config.model.output_channels
-        self.data_config.normalization.validate_size(n_in, n_out)
-        return self
+    """HDN-specific configuration."""
 
     @field_validator("training_config", mode="after")
     @classmethod

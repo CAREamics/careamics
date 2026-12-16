@@ -23,45 +23,8 @@ from .data_factory import (
     SupportedPatchFilterConfig,
     create_data_configuration,
 )
-from .factory_utils import assemble_augmentations, validate_input_channels
+from .factory_utils import assemble_augmentations, resolve_n_channels
 from .training_factory import create_training_configuration, update_trainer_params
-
-
-def _validate_n2v_channel_dim(
-    axes: str,
-    channels: Sequence[int] | None,
-    n_channels: int | None,
-) -> int:
-    """Validate channel dimensions and resolve the model channel count for N2V.
-
-    Parameters
-    ----------
-    axes : str
-        Axes of the data (e.g. SYX).
-    channels : Sequence[int] | None
-        List of channels to use. If `None`, all channels are used.
-    n_channels : int | None
-        Number of channels (in and out). If `channels` is specified, then the number
-        of channels is inferred from its length and this parameter is ignored.
-
-    Returns
-    -------
-    int
-        Number of channels (in and out) to use for the model.
-    """
-    validate_input_channels(
-        axes=axes, channels=channels, n_channels=n_channels, attr_name="n_channels"
-    )
-
-    if n_channels is None and channels is None:
-        resolved_n_channels = 1
-    elif n_channels is not None:
-        resolved_n_channels = n_channels
-    else:
-        assert channels is not None
-        resolved_n_channels = len(channels)
-
-    return resolved_n_channels
 
 
 def _create_n2v_transform(
@@ -476,7 +439,7 @@ def create_advanced_n2v_config(
     if seed is None:
         seed = generate_random_seed()
 
-    n_channels = _validate_n2v_channel_dim(axes, channels, n_channels)
+    n_channels = resolve_n_channels(axes, channels, n_channels)
 
     # normalization
     norm_config = (
