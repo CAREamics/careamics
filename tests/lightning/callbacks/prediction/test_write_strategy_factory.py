@@ -56,8 +56,8 @@ def test_create_write_strategy_zarr_untiled():
     write_strategy = create_write_strategy(write_type="zarr", tiled=False)
 
     assert isinstance(write_strategy, ZarrImageWriteStrategy)
-    
-    
+
+
 def test_create_write_strategy_mrc_untiled():
     """Test write strategy creation for whole-image MRC."""
     write_strategy = create_write_strategy(write_type="mrc", tiled=False)

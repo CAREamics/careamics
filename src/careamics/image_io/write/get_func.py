@@ -1,7 +1,7 @@
 """Module to get write functions."""
 
 from pathlib import Path
-from typing import Literal, Protocol, TypeAlias
+from typing import Literal, Protocol
 
 from numpy.typing import NDArray
 
