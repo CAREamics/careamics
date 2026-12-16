@@ -28,13 +28,12 @@ def _microsplit_config():
         experiment_name="test",
         data_type="array",
         axes="SCYX",
-        output_channels=2,
+        n_channels_out=2,
         patch_size=(64, 64),
         batch_size=2,
         num_epochs=1,
         multiscale_count=1,
-        gaussian_likelihood_weight=1.0,
-        noise_model_likelihood_weight=0.0,
+        use_noise_model=False,
     )
 
 

@@ -429,14 +429,13 @@ def test_train_val_datasets_convert_validation_config(tmp_path: Path) -> None:
     (tmp_path / "train").mkdir()
     (tmp_path / "val").mkdir()
     data, _ = _paired_train_val_data(tmp_path)
-    config = _training_config(multiscale_count=3, padding_mode="wrap")
+    config = _training_config(multiscale_count=3)
 
     _, val_dataset = create_microsplit_train_val_datasets(config, data)
 
     assert isinstance(val_dataset.config, MicroSplitDataConfig)
     assert val_dataset.config.mode == "validating"
     assert val_dataset.config.multiscale_count == 3
-    assert val_dataset.config.padding_mode == "wrap"
 
 
 def test_train_val_datasets_statistics_computed_on_training_data(

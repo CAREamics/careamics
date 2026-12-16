@@ -112,7 +112,6 @@ def test_convert_mode_preserves_ms_options(
     config = MicroSplitDataConfig(
         **_microsplit_config_dict(
             multiscale_count=3,
-            padding_mode="wrap",
             alpha_ranges=[(0.2, 0.2), (0.8, 0.8)],
             uncorrelated_channel_prob=1.0,
         )
@@ -126,6 +125,5 @@ def test_convert_mode_preserves_ms_options(
     assert converted.mode == new_mode
     assert converted.patching.name == expected_patching
     assert converted.multiscale_count == config.multiscale_count
-    assert converted.padding_mode == config.padding_mode
     assert converted.alpha_ranges is None
     assert converted.uncorrelated_channel_prob == 0.0
