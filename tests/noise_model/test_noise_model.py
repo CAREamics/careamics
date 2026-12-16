@@ -9,15 +9,9 @@ from careamics.config import GaussianMixtureNMConfig, MultiChannelNMConfig
 from careamics.noise_model import (
     GaussianMixtureNoiseModel,
     MultiChannelNoiseModel,
-    multichannel_noise_model_factory,
 )
 
 pytestmark = pytest.mark.lvae
-
-
-def test_factory_no_noise_model():
-    noise_model = multichannel_noise_model_factory(None)
-    assert noise_model is None
 
 
 @pytest.mark.skip(reason="Needs to be updated")
@@ -32,7 +26,7 @@ def test_instantiate_noise_model(tmp_path: Path, create_dummy_noise_model) -> No
         # all other params are default
     )
     noise_model_config = MultiChannelNMConfig(noise_models=[gmm])
-    noise_model = multichannel_noise_model_factory(noise_model_config)
+    noise_model = MultiChannelNoiseModel.from_config(noise_model_config)
     assert noise_model is not None
     assert noise_model.nmodel_0.weight.shape == (9, 3)
     assert noise_model.nmodel_0.min_signal == 0
@@ -54,7 +48,7 @@ def test_instantiate_multiple_noise_models(
         # all other params are default
     )
     noise_model_config = MultiChannelNMConfig(noise_models=[gmm, gmm, gmm])
-    noise_model = multichannel_noise_model_factory(noise_model_config)
+    noise_model = MultiChannelNoiseModel.from_config(noise_model_config)
     assert noise_model is not None
     assert noise_model.nmodel_0 is not None
     assert noise_model.nmodel_1 is not None
@@ -123,7 +117,7 @@ def test_multi_channel_noise_model_likelihood(
         noise_models.append(gmm)
 
     noise_model_config = MultiChannelNMConfig(noise_models=noise_models)
-    nm = multichannel_noise_model_factory(noise_model_config)
+    nm = MultiChannelNoiseModel.from_config(noise_model_config)
     assert nm is not None
     assert isinstance(nm, MultiChannelNoiseModel)
     assert nm._nm_count == target_ch

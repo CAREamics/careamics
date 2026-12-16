@@ -28,7 +28,7 @@ from careamics.losses.lvae.lvae_losses import (
     get_kl_divergence_loss,
     microsplit_loss,
 )
-from careamics.noise_model import multichannel_noise_model_factory
+from careamics.noise_model import MultiChannelNoiseModel
 
 if TYPE_CHECKING:
     pass
@@ -53,7 +53,7 @@ def init_noise_model(tmp_path, target_ch, n_gaussians=3, n_coeffs=3):
     nm_path = create_dummy_noise_model_file(tmp_path, n_gaussians, n_coeffs)
     gmm = GaussianMixtureNMConfig.from_npz(nm_path)
     noise_model_config = MultiChannelNMConfig(noise_models=[gmm] * target_ch)
-    return multichannel_noise_model_factory(noise_model_config)
+    return MultiChannelNoiseModel.from_config(noise_model_config)
 
 
 def _target_stats(target):
