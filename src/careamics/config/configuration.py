@@ -41,11 +41,7 @@ from careamics.utils import get_logger
 logger = get_logger(__name__)
 
 AlgorithmConfig = TypeVar(
-    "AlgorithmConfig", 
-    CAREAlgorithm, 
-    N2NAlgorithm, 
-    N2VAlgorithm, 
-    SegAlgorithm
+    "AlgorithmConfig", CAREAlgorithm, N2NAlgorithm, N2VAlgorithm, SegAlgorithm
 )
 
 

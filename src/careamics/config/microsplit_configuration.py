@@ -31,7 +31,6 @@ class MicroSplitConfiguration(Configuration):
     algorithm_config: MicroSplitAlgorithm
     """MicroSplit algorithm configuration."""
 
-
     data_config: Annotated[
         MicroSplitDataConfig, AfterValidator(normalization_supported)
     ]
