@@ -1277,7 +1277,7 @@ class CAREamist:
         output_axes : str | None, default=None
             Output axes used for reshaping prediction. If None, uses `target_axes` from
             the training configuration.
-        data_type : {"array", "tiff", "czi", "zarr", "custom"}, optional
+        data_type : DataInputFormat, optional
             Type of the input data.
         num_workers : int, optional
             Number of workers for the dataloader, by default None.

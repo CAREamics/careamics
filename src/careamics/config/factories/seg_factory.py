@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from careamics.config.algorithms import SegLossConfig
+from careamics.config.data import DataInputFormat
 from careamics.config.data.normalization_config import (
     NormalizationConfig,
     NormalizationStr,
@@ -119,7 +120,7 @@ def _get_input_size(
 def create_seg_config(
     *,
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -156,7 +157,7 @@ def create_seg_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. YX).
@@ -190,7 +191,7 @@ def create_seg_config(
 
 def create_advanced_seg_config(
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -244,7 +245,7 @@ def create_advanced_seg_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).

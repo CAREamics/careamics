@@ -21,6 +21,7 @@ class HDNConfiguration(Configuration):
     """
 
     algorithm_config: HDNAlgorithm
+    """HDN algorithm configuration."""
 
     @model_validator(mode="after")
     def validate_norm_against_channels(self: Self) -> Self:

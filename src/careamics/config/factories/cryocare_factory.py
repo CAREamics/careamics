@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from careamics.config.algorithms import CryoCAREAlgorithm
 from careamics.config.cryocare_configuration import CryoCAREConfiguration
-from careamics.config.data import CryoCAREDataConfig
+from careamics.config.data import CryoCAREDataConfig, DataInputFormat
 from careamics.config.lightning.optimizer_configs import (
     LrSchedulerConfig,
     OptimizerConfig,
@@ -17,7 +17,7 @@ from .training_factory import create_training_configuration, update_trainer_para
 def create_cryocare_config(
     *,
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "mrc", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -34,7 +34,7 @@ def create_cryocare_config(
     ----------
     experiment_name : str
         Name of the experiment.
-    data_type : {"array", "tiff", "zarr", "czi", "mrc", "custom"}
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the input data. Only permutations of `ZYX` are allowed.
@@ -65,18 +65,18 @@ def create_cryocare_config(
 def create_advanced_cryocare_config(
     *,
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "mrc", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
     # optional parameters
+    project_name: str | None = None,
     num_epochs: int = 100,
     num_steps: int | None = None,
     tilt_axis: Literal["X", "Y", "Z"] = "Y",
     validation_fraction: float = 0.1,
     n_val_patches: int = 50,
     # advanced parameters
-    project_name: str | None = None,
     normalization: Literal["mean_std", "min_max", "quantile", "none"] = "mean_std",
     normalization_params: dict[str, Any] | None = None,
     # lightning parameters
@@ -99,7 +99,7 @@ def create_advanced_cryocare_config(
     ----------
     experiment_name : str
         Name of the experiment.
-    data_type : {"array", "tiff", "zarr", "czi", "mrc", "custom"}
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the input data. Must contain `Z` and must not contain `C`.
@@ -107,6 +107,8 @@ def create_advanced_cryocare_config(
         Three-dimensional patch size in `ZYX` order.
     batch_size : int
         Batch size.
+    project_name : str or None, default=None
+        Name of the project, used to group related experiments.
     num_epochs : int, default=100
         Number of epochs to train for.
     num_steps : int or None, default=None
@@ -118,8 +120,6 @@ def create_advanced_cryocare_config(
     n_val_patches : int, default=50
         Number of validation patches to draw from the validation region. Must be
         positive.
-    project_name : str or None, default=None
-        Name of the project, used to group related experiments.
     normalization : {"mean_std", "min_max", "quantile", "none"}
         Normalization strategy. Default is `mean_std`.
     normalization_params : dict, optional

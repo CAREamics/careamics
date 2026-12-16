@@ -12,5 +12,5 @@ class CryoCAREConfiguration(Configuration[CryoCAREAlgorithm]):
     algorithm_config: CryoCAREAlgorithm
     """CryoCARE algorithm configuration."""
 
-    data_config: CryoCAREDataConfig  # type: ignore[assignment]
+    data_config: CryoCAREDataConfig
     """CryoCARE data configuration."""

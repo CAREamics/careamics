@@ -29,9 +29,13 @@ class MicroSplitConfiguration(Configuration):
     """
 
     algorithm_config: MicroSplitAlgorithm
+    """MicroSplit algorithm configuration."""
+
+
     data_config: Annotated[
         MicroSplitDataConfig, AfterValidator(normalization_supported)
     ]
+    """MicroSplit data configuration."""
 
     @model_validator(mode="after")
     def validate_patch_against_model(self: Self) -> Self:
