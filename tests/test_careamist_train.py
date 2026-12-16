@@ -28,7 +28,7 @@ def _microsplit_config():
         experiment_name="test",
         data_type="array",
         axes="SCYX",
-        output_channels=2,
+        n_channels_out=2,
         patch_size=(64, 64),
         batch_size=2,
         num_epochs=1,
