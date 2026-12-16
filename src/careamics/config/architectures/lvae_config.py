@@ -7,6 +7,7 @@ from pydantic import ConfigDict, Field, field_validator
 from .architecture_config import ArchitectureConfig
 
 
+# TODO: it is quite confusing to call this LVAEModel, as it is basically a config
 class LVAEConfig(ArchitectureConfig):
     """LVAE model."""
 
@@ -15,56 +16,34 @@ class LVAEConfig(ArchitectureConfig):
     )
 
     architecture: Literal["LVAE"]
-    """Name of the architecture."""
 
     input_shape: tuple[int, ...] = Field(default=(64, 64), validate_default=True)
     """Shape of the input patch (Z, Y, X) or (Y, X) if the data is 2D."""
-
     encoder_conv_strides: list = Field(default=[2, 2], validate_default=True)
-    """Strides of the encoder convolutions, its length (2 or 3) sets the
-    dimensionality of the encoder convolutions."""
 
     # TODO make this per hierarchy step ?
     decoder_conv_strides: list = Field(default=[2, 2], validate_default=True)
-    """Strides of the decoder convolutions, its length (2 or 3) sets the
-    dimensionality of the decoder convolutions."""
+    """Dimensions (2D or 3D) of the convolutional layers."""
 
     multiscale_count: int = Field(default=1)
-    """Number of input scales used as lateral contextual inputs, `1` disables
-    multiscale processing and the maximum is `len(z_dims) + 1`."""
 
-    # TODO Consider starting multiscale_count from 0
+    # 1 - off, len(z_dims) + 1 # TODO Consider starting from 0
     z_dims: list = Field(default=[128, 128, 128, 128])
-    """Latent space dimension of each hierarchical level, its length sets the number
-    of levels."""
-
     output_channels: int = Field(default=1, ge=1)
-    """Number of output channels."""
-
     n_filters: int = Field(default=64, ge=8, le=1024)
-    """Number of filters in the encoder and decoder convolutions."""
-
     encoder_dropout: float = Field(default=0.1, ge=0.0, le=0.9)
-    """Dropout rate in the encoder."""
-
     decoder_dropout: float = Field(default=0.1, ge=0.0, le=0.9)
-    """Dropout rate in the decoder."""
-
     encoder_blocks_per_layer: int = Field(default=1, ge=1)
     """Number of residual blocks per encoder layer."""
-
     encoder_first_conv_kernel: int = Field(default=3, ge=1)
     """Kernel size of the first bottom-up convolution."""
-
     decoder_blocks_per_layer: int = Field(default=1, ge=1)
     """Number of residual blocks per decoder layer."""
-
     nonlinearity: Literal[
         "None", "Sigmoid", "Softmax", "Tanh", "ReLU", "LeakyReLU", "ELU"
     ] = Field(
         default="ELU",
     )
-    """Activation function used throughout the network."""
 
     predict_logvar: bool = True
     """Whether to predict log-variance (pixelwise uncertainty)."""
