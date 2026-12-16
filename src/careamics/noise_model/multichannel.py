@@ -11,7 +11,6 @@ import torch.nn as nn
 from numpy.typing import NDArray
 
 from careamics.config.noise_model import GaussianMixtureNMConfig, MultiChannelNMConfig
-from careamics.utils import get_device
 
 from .gaussian_mixture import GaussianMixtureNoiseModel
 
@@ -42,7 +41,6 @@ class MultiChannelNoiseModel(nn.Module):
             List of noise models, one for each output channel.
         """
         super().__init__()
-        self.device = get_device()
 
         for i, nmodel in enumerate(nmodels):  # TODO refactor this !!!
             if nmodel is not None:
@@ -149,20 +147,6 @@ class MultiChannelNoiseModel(nn.Module):
         return MultiChannelNMConfig(
             noise_models=configs, channel_indices=list(range(self._nm_count))
         )
-
-    def to_device(self, device: torch.device) -> None:
-        """Move this model and all per-channel noise models to `device`.
-
-        Parameters
-        ----------
-        device : torch.device
-            Device to move the model to.
-        """
-        self.device = device
-        self.to(device)
-        for ch_idx in range(self._nm_count):
-            nmodel = getattr(self, f"nmodel_{ch_idx}")
-            nmodel.to_device(device)
 
     def likelihood(self, obs: torch.Tensor, signal: torch.Tensor) -> torch.Tensor:
         """Compute the likelihood of observations given signals for each channel.

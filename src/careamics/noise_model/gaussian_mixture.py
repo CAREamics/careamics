@@ -73,7 +73,6 @@ class GaussianMixtureNoiseModel(nn.Module):
             A `pydantic` model that defines the configuration of the GMM noise model.
         """
         super().__init__()
-        self.device = torch.device("cpu")
 
         params = config.model_dump(exclude_none=True)
 
@@ -196,17 +195,6 @@ class GaussianMixtureNoiseModel(nn.Module):
             max_signal - min_signal
         ).float()
         return weight
-
-    def to_device(self, device: torch.device) -> None:
-        """Move the model to `device`.
-
-        Parameters
-        ----------
-        device : torch.device
-            Device to move the model to.
-        """
-        self.device = device
-        self.to(device)
 
     def _set_model_mode(self, mode: str) -> None:
         """Set `requires_grad` on the weights depending on the mode.
@@ -485,7 +473,7 @@ class GaussianMixtureNoiseModel(nn.Module):
         """
         self._set_model_mode(mode="train")
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.to_device(device)
+        self.to(device)
         optimizer = torch.optim.Adam([self.weight], lr=learning_rate)
 
         sig_obs_pairs = self.get_signal_observation_pairs(
@@ -502,8 +490,8 @@ class GaussianMixtureNoiseModel(nn.Module):
             batch_vectors = sig_obs_pairs[
                 counter * batch_size : (counter + 1) * batch_size, :
             ]
-            observations = batch_vectors[:, 1].to(self.device)
-            signals = batch_vectors[:, 0].to(self.device)
+            observations = batch_vectors[:, 1].to(device)
+            signals = batch_vectors[:, 0].to(device)
 
             p = self.likelihood(observations, signals)
 
@@ -527,7 +515,7 @@ class GaussianMixtureNoiseModel(nn.Module):
             counter += 1
 
         self._set_model_mode(mode="prediction")
-        self.to_device(torch.device("cpu"))
+        self.to(torch.device("cpu"))
         return train_losses
 
     def sample_observation_from_signal(self, signal: NDArray) -> NDArray:

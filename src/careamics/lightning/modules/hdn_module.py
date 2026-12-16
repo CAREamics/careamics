@@ -198,9 +198,8 @@ class HDNModule(L.LightningModule):
             self,
             "noise_model",
             self._raw_noise_model.get_normalized_copy(
-                [float(normalization.input_means[0])],
-                [float(normalization.input_stds[0])],
-            ),
+                normalization.input_means, normalization.input_stds
+            ).to(self.device),
         )
         logger.info(
             f"Noise model loaded: {len(self._raw_noise_model)} "

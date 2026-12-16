@@ -77,10 +77,6 @@ def _compute_noise_model_log_likelihood(
     torch.Tensor
         The log-likelihood value (scalar).
     """
-    # Move noise model to correct device if needed
-    if reconstruction.device != noise_model.device:
-        noise_model.to_device(reconstruction.device)
-
     likelihoods = noise_model.likelihood(target, reconstruction)
     log_prob = torch.log(likelihoods)
 

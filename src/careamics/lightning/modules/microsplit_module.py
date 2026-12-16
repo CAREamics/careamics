@@ -212,9 +212,7 @@ class MicroSplitModule(L.LightningModule):
             object.__setattr__(
                 self,
                 "noise_model",
-                self._raw_noise_model.get_normalized_copy(
-                    [float(m) for m in means], [float(s) for s in stds]
-                ),
+                self._raw_noise_model.get_normalized_copy(means, stds).to(self.device),
             )
             logger.info(
                 f"Noise model loaded: {len(self._raw_noise_model)} "
