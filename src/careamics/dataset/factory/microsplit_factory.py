@@ -196,7 +196,6 @@ def create_microsplit_dataset(
                 patching_strategy=patching_strategy,
                 target_extractor=target_extractor,
                 multiscale_count=config.multiscale_count,
-                padding_mode=config.padding_mode,
                 alpha_ranges=config.alpha_ranges,
                 uncorrelated_channel_prob=config.uncorrelated_channel_prob,
                 channels=config.channels,
@@ -233,7 +232,6 @@ def create_microsplit_dataset(
                 target_extractors=target_extractors,
                 patch_size=config.patching.patch_size,  # type: ignore[union-attr]
                 multiscale_count=config.multiscale_count,
-                padding_mode=config.padding_mode,
                 alpha_ranges=config.alpha_ranges,
                 rng=rng,
             )
@@ -270,7 +268,6 @@ def create_microsplit_dataset(
                 input_extractor=input_extractor,
                 target_extractor=target_extractor,
                 multiscale_count=config.multiscale_count,
-                padding_mode=config.padding_mode,
             )
         case _:
             raise TypeError(
@@ -358,7 +355,6 @@ def create_microsplit_pred_dataset(
         patching_strategy=patching_strategy,
         input_extractor=input_extractor,
         multiscale_count=config.multiscale_count,
-        padding_mode=config.padding_mode,
     )
     return CareamicsDataset(
         data_config=config,

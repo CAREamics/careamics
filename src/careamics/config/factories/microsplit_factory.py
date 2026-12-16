@@ -332,7 +332,6 @@ def create_advanced_microsplit_config(
     data_config = MicroSplitDataConfig(
         **base_data_config.model_dump(),
         multiscale_count=multiscale_count,
-        padding_mode="reflect",  # TODO is it ever changed in our experiments?
         alpha_ranges=alpha_ranges,
         uncorrelated_channel_prob=uncorrelated_channel_prob,
     )
