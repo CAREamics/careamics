@@ -200,7 +200,7 @@ def test_microsplit_dictionary_is_validated_as_microsplit(
     drop_multiscale_count: bool,
 ) -> None:
     """Test a dictionary with any MicroSplit field becomes a `MicroSplitDataConfig`."""
-    config_dict = _config(padding_mode="wrap").model_dump()
+    config_dict = _config(uncorrelated_channel_prob=0.5).model_dump()
     if drop_multiscale_count:
         del config_dict["multiscale_count"]
     train_input, train_target = _paired_arrays()
@@ -210,7 +210,7 @@ def test_microsplit_dictionary_is_validated_as_microsplit(
     )
 
     assert isinstance(datamodule.config, MicroSplitDataConfig)
-    assert datamodule.config.padding_mode == "wrap"
+    assert datamodule.config.uncorrelated_channel_prob == 0.5
 
 
 def test_generic_dictionary_is_accepted() -> None:
