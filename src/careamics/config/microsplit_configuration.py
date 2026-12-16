@@ -20,16 +20,13 @@ from careamics.config.validators.training_validators import (
 from .configuration import Configuration
 
 
-class MicroSplitConfiguration(Configuration):
+class MicroSplitConfiguration(Configuration[MicroSplitAlgorithm, MicroSplitDataConfig]):
     """MicroSplit-specific configuration.
 
     Overrides the UNet-specific validators of `Configuration`, which are not
     applicable to LVAE models, and cross-validates the LVAE model against the
     MicroSplit data configuration.
     """
-
-    algorithm_config: MicroSplitAlgorithm
-    """MicroSplit algorithm configuration."""
 
     data_config: Annotated[
         MicroSplitDataConfig, AfterValidator(normalization_supported)

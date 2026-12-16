@@ -1,5 +1,7 @@
 """Main interface for training and predicting with CAREamics."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
@@ -493,7 +495,7 @@ class CAREamist:
         dl_logger: str | None,
         experiment_name: str,
         work_dir: Path,
-        config: Configuration,
+        config: Configuration[Any, Any],
         version: int = 0,
     ) -> CoLogger:
         """Create the logger for the experiment.

@@ -1,8 +1,10 @@
 """Function to export to the BioImage Model Zoo format."""
 
+from __future__ import annotations
+
 import tempfile
 from pathlib import Path
-from typing import Union
+from typing import Any, Union
 
 import numpy as np
 from bioimageio.core import load_model_description, test_model
@@ -77,7 +79,7 @@ def _load_state_dict(model: CAREamicsModule, path: Union[Path, str]) -> None:
 
 def export_to_bmz(
     model: CAREamicsModule,
-    config: Configuration,
+    config: Configuration[Any, Any],
     path_to_archive: Union[Path, str],
     model_name: str,
     general_description: str,
@@ -192,7 +194,7 @@ def export_to_bmz(
 
 def load_from_bmz(
     path: Union[Path, str, HttpUrl],
-) -> tuple[Configuration, CAREamicsModule]:
+) -> tuple[Configuration[Any, Any], CAREamicsModule]:
     """Load a model from a BioImage Model Zoo archive.
 
     Parameters

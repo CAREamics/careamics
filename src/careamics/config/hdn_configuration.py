@@ -13,15 +13,12 @@ from careamics.config.validators.training_validators import (
 from .configuration import Configuration
 
 
-class HDNConfiguration(Configuration):
+class HDNConfiguration(Configuration[HDNAlgorithm]):
     """HDN-specific configuration.
 
     Overrides the UNet-specific validators of `Configuration`, which are not
     applicable to LVAE models.
     """
-
-    algorithm_config: HDNAlgorithm
-    """HDN algorithm configuration."""
 
     @model_validator(mode="after")
     def validate_norm_against_channels(self: Self) -> Self:
