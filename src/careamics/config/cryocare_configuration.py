@@ -6,7 +6,7 @@ from careamics.config.data import CryoCAREDataConfig
 from .configuration import Configuration
 
 
-class CryoCAREConfiguration(Configuration):
+class CryoCAREConfiguration(Configuration[CryoCAREAlgorithm]):
     """CryoCARE-specific top-level configuration."""
 
     algorithm_config: CryoCAREAlgorithm
