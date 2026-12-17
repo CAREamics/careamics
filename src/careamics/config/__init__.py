@@ -2,6 +2,7 @@
 
 __all__ = [
     "CAREAlgorithm",
+    "COSDDConfiguration",
     "CryoCAREAlgorithm",
     "CryoCAREDataConfig",
     "DataConfig",
@@ -55,6 +56,7 @@ from .algorithms import (
     UNetBasedAlgorithm,
 )
 from .architectures import LVAEConfig, UNetConfig
+from .cosdd_configuration import COSDDConfiguration
 from .data import (
     CryoCAREDataConfig,
     DataConfig,
