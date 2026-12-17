@@ -141,6 +141,22 @@ PyTorch Lightning (typically `"best"` or `"last"`, see [documentation](https://l
     based on validation loss. Specify an explicit path if you want to use a
     specific checkpoint.
 
+### COSDD
+
+Without `n_predictions`, COSDD uses the direct denoiser if one was trained.
+Set `direct_prediction` in `CAREamist.model.config` to change this.
+
+```python title="COSDD prediction"
+--8<-- "current/careamist_predicting_cosdd.py:pred_cosdd"
+```
+
+With `n_predictions` >= 2, COSDD averages that many signal samples (MMSE) and
+returns their standard deviation.
+
+```python title="COSDD sample average"
+--8<-- "current/careamist_predicting_cosdd.py:pred_cosdd_samples"
+```
+
 
 ## Predicting to disk
 
