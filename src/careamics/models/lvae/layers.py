@@ -10,7 +10,9 @@ import torch.nn as nn
 
 from .stochastic import NormalStochasticBlock
 from .utils import (
+    LinearUpsample,
     crop_img_tensor,
+    interleave,
     pad_img_tensor,
 )
 
@@ -25,9 +27,10 @@ class ResidualBlock(nn.Module):
     """
     Residual block with 2 convolutional layers.
 
-    The block follows the fixed "bacdbacd" structure used by the LadderVAE, namely two
-    repetitions of [batchnorm, activation, conv, dropout], optionally followed by a
-    gating layer. The output is given by: ``out = [gate](f(x)) + x``.
+    ``bacdbacd`` (default) repeats batch norm, activation, convolution and dropout.
+    The output is ``f(x) + x``. ``bacbac`` repeats batch norm, activation and
+    convolution, registers no dropout, and returns ``(f(x) + x) / rescale``.
+    A gate is appended when ``gated`` is True.
 
     Some architectural notes:
         - The number of input, intermediate, and output channels is the same,
@@ -43,13 +46,21 @@ class ResidualBlock(nn.Module):
     nonlin : Callable
         The non-linearity function used in the block (e.g., `nn.ReLU`).
     dropout : float
-        The dropout probability in dropout layers.
+        The dropout probability in dropout layers. Unused by ``bacbac``.
     conv_strides : Sequence[int], optional
         The convolution strides, used to infer the convolution dimensionality.
     groups : int, optional
         The number of groups to consider in the convolutions. Default is 1.
     gated : bool, optional
         Whether to append a gating layer at the end of the block. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Residual block layout. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Activation applied inside the gate. ``None`` uses ``nonlin``.
+        Default is ``None``.
+    scale_initialisation : bool, optional
+        For ``bacbac``, ``rescale`` is the square root of ``channels`` when True
+        and 1 when False. Ignored by ``bacdbacd``. Default is False.
     """
 
     default_kernel_size = (3, 3)
@@ -62,6 +73,9 @@ class ResidualBlock(nn.Module):
         conv_strides: Sequence[int] = (2, 2),
         groups: int = 1,
         gated: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ):
         """
         Constructor.
@@ -73,7 +87,7 @@ class ResidualBlock(nn.Module):
         nonlin : Callable
             The non-linearity function used in the block (e.g., `nn.ReLU`).
         dropout : float
-            The dropout probability in dropout layers.
+            The dropout probability in dropout layers. Unused by ``bacbac``.
         conv_strides : tuple of int, optional
             The convolution strides, used to infer the convolution dimensionality.
             Default is `(2, 2)`.
@@ -82,8 +96,21 @@ class ResidualBlock(nn.Module):
         gated : bool, optional
             Whether to append a gating layer at the end of the block. Default is
             `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Residual block layout. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Activation applied inside the gate. ``None`` uses ``nonlin``.
+            Default is ``None``.
+        scale_initialisation : bool, optional
+            For ``bacbac``, ``rescale`` is the square root of ``channels`` when
+            True and 1 when False. Ignored by ``bacdbacd``. Default is False.
         """
         super().__init__()
+        self.res_block_type = res_block_type
+        if res_block_type == "bacbac" and scale_initialisation:
+            self.rescale = channels**0.5
+        else:
+            self.rescale = 1.0
 
         kernel = list(self.default_kernel_size)
 
@@ -91,7 +118,6 @@ class ResidualBlock(nn.Module):
         norm_layer: NormType = getattr(nn, f"BatchNorm{len(conv_strides)}d")
         dropout_layer: DropoutType = getattr(nn, f"Dropout{len(conv_strides)}d")
 
-        # "bacdbacd" block: 2x [batchnorm, activation, conv, dropout]
         modules = []
         for i in range(2):
             modules.append(norm_layer(channels))
@@ -105,7 +131,8 @@ class ResidualBlock(nn.Module):
                     groups=groups,
                 )
             )
-            modules.append(dropout_layer(dropout))
+            if res_block_type == "bacdbacd":
+                modules.append(dropout_layer(dropout))
 
         # Optional gating mechanism
         if gated:
@@ -114,7 +141,7 @@ class ResidualBlock(nn.Module):
                     channels=channels,
                     conv_strides=conv_strides,
                     kernel_size=1,
-                    nonlin=nonlin,
+                    nonlin=nonlin if gate_nonlin is None else gate_nonlin,
                 )
             )
 
@@ -137,7 +164,10 @@ class ResidualBlock(nn.Module):
         assert (
             out.shape == x.shape
         ), f"output shape: {out.shape} != input shape: {x.shape}"
-        return out + x
+        out = out + x
+        if self.res_block_type == "bacbac":
+            out = out / self.rescale
+        return out
 
 
 class GateLayer(nn.Module):
@@ -215,16 +245,21 @@ def _make_pre_conv(
     conv_strides: Sequence[int],
     resample: bool,
     groups: int,
+    resample_type: Literal["strided", "interpolate"] = "strided",
+    scale: Sequence[int] | None = None,
 ) -> Union[nn.Module, None]:
     """
     Build the input convolution of a deterministic resampling residual block.
 
-    The convolution performs (optional) resampling by a factor 2 and/or maps the input
-    to `c_out` channels:
+    With ``resample_type="strided"`` and no ``scale`` (the default):
         - if `resample` is `True`: a strided (transposed) convolution that downsamples
-          ("bottom-up") or upsamples ("top-down") by a factor 2,
+          ("bottom-up") or upsamples ("top-down"),
         - elif `c_in != c_out`: a 1x1 convolution mapping the channels,
-        - else: `None` (no input convolution needed).
+        - else: `None`.
+
+    ``resample_type="interpolate"`` downsamples with a stride-``scale`` convolution
+    and upsamples with interpolation followed by a 1x1 convolution. A scale of 1
+    on every axis still builds that operator.
 
     Parameters
     ----------
@@ -236,10 +271,16 @@ def _make_pre_conv(
         The number of output channels.
     conv_strides : tuple of int
         The convolution strides, used to infer the convolution dimensionality.
+        Also the resampling factor when ``scale`` is ``None``.
     resample : bool
-        Whether to resample (by a factor 2) in this convolution.
+        Whether this block resamples.
     groups : int
         The number of groups to consider in the convolution.
+    resample_type : {"strided", "interpolate"}, optional
+        Resampling operator. Default is ``"strided"``.
+    scale : Sequence of int or None, optional
+        Per-axis resampling factor. ``None`` uses ``conv_strides``. Default is
+        ``None``.
 
     Returns
     -------
@@ -249,30 +290,44 @@ def _make_pre_conv(
     """
     conv_layer: ConvType = getattr(nn, f"Conv{len(conv_strides)}d")
 
-    if resample:
-        if direction == "bottom-up":  # downsample
-            return conv_layer(
-                in_channels=c_in,
-                out_channels=c_out,
-                kernel_size=3,
-                padding=1,
-                stride=conv_strides,
-                groups=groups,
-            )
-        # top-down: upsample
-        transp_conv_layer: ConvType = getattr(nn, f"ConvTranspose{len(conv_strides)}d")
-        return transp_conv_layer(
+    if not resample:
+        if c_in != c_out:
+            return conv_layer(c_in, c_out, 1, groups=groups)
+        return None
+
+    stride = tuple(conv_strides if scale is None else scale)
+    if direction == "bottom-up":  # downsample
+        return conv_layer(
             in_channels=c_in,
             out_channels=c_out,
             kernel_size=3,
             padding=1,
-            stride=conv_strides,
+            stride=stride,
             groups=groups,
-            output_padding=1 if len(conv_strides) == 2 else (0, 1, 1),
         )
-    if c_in != c_out:
-        return conv_layer(c_in, c_out, 1, groups=groups)
-    return None
+
+    # top-down: upsample
+    if resample_type == "interpolate":
+        return nn.Sequential(
+            LinearUpsample(stride),
+            conv_layer(c_in, c_out, 1, groups=groups),
+        )
+    if scale is None:
+        output_padding: int | tuple[int, ...] = (
+            1 if len(conv_strides) == 2 else (0, 1, 1)
+        )
+    else:
+        output_padding = tuple(step - 1 for step in stride)
+    transp_conv_layer: ConvType = getattr(nn, f"ConvTranspose{len(conv_strides)}d")
+    return transp_conv_layer(
+        in_channels=c_in,
+        out_channels=c_out,
+        kernel_size=3,
+        padding=1,
+        stride=stride,
+        groups=groups,
+        output_padding=output_padding,
+    )
 
 
 class BottomUpDeterministicResBlock(nn.Module):
@@ -295,11 +350,23 @@ class BottomUpDeterministicResBlock(nn.Module):
     nonlin : Callable, optional
         The non-linearity function used in the block. Default is `nn.LeakyReLU`.
     downsample : bool, optional
-        Whether to downsample by a factor 2 in `pre_conv`. Default is `False`.
+        Whether to downsample in `pre_conv`. Default is `False`.
     groups : int, optional
         The number of groups to consider in the convolutions. Default is 1.
     gated : bool, optional
         Whether to use a gated residual block. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to the residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to the residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to the residual block. Default is False.
+    resample_type : {"strided", "interpolate"}, optional
+        Resampling operator forwarded to `pre_conv`. Default is ``"strided"``.
+    resample_scale : Sequence of int or None, optional
+        Per-axis resampling factor. ``None`` uses ``conv_strides``. Default is
+        ``None``.
     """
 
     def __init__(
@@ -312,6 +379,11 @@ class BottomUpDeterministicResBlock(nn.Module):
         downsample: bool = False,
         groups: int = 1,
         gated: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
+        resample_type: Literal["strided", "interpolate"] = "strided",
+        resample_scale: Sequence[int] | None = None,
     ):
         """
         Constructor.
@@ -329,16 +401,34 @@ class BottomUpDeterministicResBlock(nn.Module):
         nonlin : Callable, optional
             The non-linearity function used in the block. Default is `nn.LeakyReLU`.
         downsample : bool, optional
-            Whether to downsample by a factor 2 in the input convolution. Default is
-            `False`.
+            Whether to downsample in the input convolution. Default is `False`.
         groups : int, optional
             The number of groups to consider in the convolutions. Default is 1.
         gated : bool, optional
             Whether to use a gated residual block. Default is `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the residual block. Default is False.
+        resample_type : {"strided", "interpolate"}, optional
+            Resampling operator forwarded to `pre_conv`. Default is ``"strided"``.
+        resample_scale : Sequence of int or None, optional
+            Per-axis resampling factor. ``None`` uses ``conv_strides``. Default is
+            ``None``.
         """
         super().__init__()
         self.pre_conv = _make_pre_conv(
-            "bottom-up", c_in, c_out, conv_strides, downsample, groups
+            "bottom-up",
+            c_in,
+            c_out,
+            conv_strides,
+            downsample,
+            groups,
+            resample_type,
+            resample_scale,
         )
         self.res = ResidualBlock(
             channels=c_out,
@@ -347,6 +437,9 @@ class BottomUpDeterministicResBlock(nn.Module):
             groups=groups,
             dropout=dropout,
             gated=gated,
+            res_block_type=res_block_type,
+            gate_nonlin=gate_nonlin,
+            scale_initialisation=scale_initialisation,
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -387,11 +480,23 @@ class TopDownDeterministicResBlock(nn.Module):
     nonlin : Callable, optional
         The non-linearity function used in the block. Default is `nn.LeakyReLU`.
     upsample : bool, optional
-        Whether to upsample by a factor 2 in `pre_conv`. Default is `False`.
+        Whether to upsample in `pre_conv`. Default is `False`.
     groups : int, optional
         The number of groups to consider in the convolutions. Default is 1.
     gated : bool, optional
         Whether to use a gated residual block. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to the residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to the residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to the residual block. Default is False.
+    resample_type : {"strided", "interpolate"}, optional
+        Resampling operator forwarded to `pre_conv`. Default is ``"strided"``.
+    resample_scale : Sequence of int or None, optional
+        Per-axis resampling factor. ``None`` uses ``conv_strides``. Default is
+        ``None``.
     """
 
     def __init__(
@@ -404,6 +509,11 @@ class TopDownDeterministicResBlock(nn.Module):
         upsample: bool = False,
         groups: int = 1,
         gated: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
+        resample_type: Literal["strided", "interpolate"] = "strided",
+        resample_scale: Sequence[int] | None = None,
     ):
         """
         Constructor.
@@ -421,16 +531,34 @@ class TopDownDeterministicResBlock(nn.Module):
         nonlin : Callable, optional
             The non-linearity function used in the block. Default is `nn.LeakyReLU`.
         upsample : bool, optional
-            Whether to upsample by a factor 2 in the input convolution. Default is
-            `False`.
+            Whether to upsample in the input convolution. Default is `False`.
         groups : int, optional
             The number of groups to consider in the convolutions. Default is 1.
         gated : bool, optional
             Whether to use a gated residual block. Default is `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the residual block. Default is False.
+        resample_type : {"strided", "interpolate"}, optional
+            Resampling operator forwarded to `pre_conv`. Default is ``"strided"``.
+        resample_scale : Sequence of int or None, optional
+            Per-axis resampling factor. ``None`` uses ``conv_strides``. Default is
+            ``None``.
         """
         super().__init__()
         self.pre_conv = _make_pre_conv(
-            "top-down", c_in, c_out, conv_strides, upsample, groups
+            "top-down",
+            c_in,
+            c_out,
+            conv_strides,
+            upsample,
+            groups,
+            resample_type,
+            resample_scale,
         )
         self.res = ResidualBlock(
             channels=c_out,
@@ -439,6 +567,9 @@ class TopDownDeterministicResBlock(nn.Module):
             groups=groups,
             dropout=dropout,
             gated=gated,
+            res_block_type=res_block_type,
+            gate_nonlin=gate_nonlin,
+            scale_initialisation=scale_initialisation,
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -511,6 +642,21 @@ class BottomUpLayer(nn.Module):
     output_expected_shape : Iterable[int], optional
         The expected output shape (only used if `enable_multiscale == True`).
         Default is `None`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to each residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to each residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to each residual block. Default is False.
+    resample_type : {"strided", "interpolate"}, optional
+        Resampling operator forwarded to each block. Default is ``"strided"``.
+    resample_each_block : bool, optional
+        When True, every block resamples by ``resample_scale``. When False, only
+        the first ``downsampling_steps`` blocks resample. Default is False.
+    resample_scale : Sequence of int or None, optional
+        Per-axis resampling factor. ``None`` uses ``conv_strides``. Default is
+        ``None``.
     """
 
     def __init__(
@@ -527,6 +673,12 @@ class BottomUpLayer(nn.Module):
         multiscale_retain_spatial_dims: bool = False,
         decoder_retain_spatial_dims: bool = False,
         output_expected_shape: Sequence[int] | None = None,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
+        resample_type: Literal["strided", "interpolate"] = "strided",
+        resample_each_block: bool = False,
+        resample_scale: Sequence[int] | None = None,
     ):
         """
         Constructor.
@@ -572,6 +724,22 @@ class BottomUpLayer(nn.Module):
             The expected shape of the layer output (only used if `enable_multiscale ==
             True`).
             Default is `None`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to each residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to each residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to each residual block. Default is False.
+        resample_type : {"strided", "interpolate"}, optional
+            Resampling operator forwarded to each block. Default is ``"strided"``.
+        resample_each_block : bool, optional
+            When True, every block resamples by ``resample_scale``. When False,
+            only the first ``downsampling_steps`` blocks resample. Default is
+            False.
+        resample_scale : Sequence of int or None, optional
+            Per-axis resampling factor. ``None`` uses ``conv_strides``. Default
+            is ``None``.
         """
         super().__init__()
 
@@ -588,7 +756,9 @@ class BottomUpLayer(nn.Module):
         bu_blocks_samesize = []
         for _ in range(n_res_blocks):
             do_resample = False
-            if downsampling_steps > 0:
+            if resample_each_block:
+                do_resample = True
+            elif downsampling_steps > 0:
                 do_resample = True
                 downsampling_steps -= 1
             block = BottomUpDeterministicResBlock(
@@ -599,6 +769,11 @@ class BottomUpLayer(nn.Module):
                 downsample=do_resample,
                 dropout=dropout,
                 gated=True,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
+                resample_type=resample_type,
+                resample_scale=resample_scale,
             )
             if do_resample:
                 bu_blocks_downsized.append(block)
@@ -617,6 +792,9 @@ class BottomUpLayer(nn.Module):
                 conv_strides=conv_strides,
                 nonlin=nonlin,
                 dropout=dropout,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
             )
 
     def _init_multiscale(
@@ -625,6 +803,9 @@ class BottomUpLayer(nn.Module):
         dropout: float,
         nonlin: Callable = _DEFAULT_NONLIN,
         conv_strides: Sequence[int] = (2, 2),
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
     ) -> None:
         """
         Bottom-up layer's method that initializes the LC modules.
@@ -651,6 +832,13 @@ class BottomUpLayer(nn.Module):
         conv_strides : Sequence[int], optional
             The convolution strides, used to infer the convolution dimensionality.
             Default is `(2, 2)`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the merge residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the merge residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the merge residual block. Default is False.
         """
         self.lowres_net = self.net
         if self.lowres_separate_branch:
@@ -663,6 +851,9 @@ class BottomUpLayer(nn.Module):
             dropout=dropout,
             multiscale_retain_spatial_dims=self.multiscale_retain_spatial_dims,
             multiscale_lowres_size_factor=self.multiscale_lowres_size_factor,
+            res_block_type=res_block_type,
+            gate_nonlin=gate_nonlin,
+            scale_initialisation=scale_initialisation,
         )
 
     def forward(
@@ -749,9 +940,10 @@ class MergeLayer(nn.Module):
     """
     Layer class that merges two or more input tensors.
 
-    Merges two or more (B, C, [Z], Y, X) input tensors by concatenating them along
-    dim=1 and passing the result through a 1x1 convolution followed by a gated
-    `ResidualBlock`.
+    Merges two or more (B, C, [Z], Y, X) input tensors along the channel axis and
+    passes the result through a 1x1 convolution followed by a gated
+    `ResidualBlock`. ``cat`` concatenates the inputs. ``interleave`` alternates
+    the channels of two inputs.
 
     Parameters
     ----------
@@ -764,6 +956,16 @@ class MergeLayer(nn.Module):
         Default is `(2, 2)`.
     nonlin : Callable, optional
         The non-linearity function used in the block. Default is `nn.LeakyReLU`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to the residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to the residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to the residual block. Default is False.
+    merge_type : {"cat", "interleave"}, optional
+        How the inputs are combined before the 1x1 convolution. Default is
+        ``"cat"``.
     """
 
     def __init__(
@@ -772,6 +974,10 @@ class MergeLayer(nn.Module):
         dropout: float,
         conv_strides: Sequence[int] = (2, 2),
         nonlin: Callable = _DEFAULT_NONLIN,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
+        merge_type: Literal["cat", "interleave"] = "cat",
     ):
         """
         Constructor.
@@ -793,8 +999,19 @@ class MergeLayer(nn.Module):
             The strides used in the convolutions. Default is `(2, 2)`.
         nonlin : Callable, optional
             The non-linearity function used in the block. Default is `nn.LeakyReLU`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to the residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to the residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to the residual block. Default is False.
+        merge_type : {"cat", "interleave"}, optional
+            How the inputs are combined before the 1x1 convolution. Default is
+            ``"cat"``.
         """
         super().__init__()
+        self.merge_type = merge_type
         if isinstance(channels, int):
             channels_list = [channels] * 3
         else:
@@ -812,29 +1029,31 @@ class MergeLayer(nn.Module):
                 nonlin=nonlin,
                 dropout=dropout,
                 gated=True,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
             ),
         )
 
     def forward(self, *args) -> torch.Tensor:
-        """Concatenate the inputs along dim=1 and merge them.
+        """Merge the inputs along the channel axis.
 
         Parameters
         ----------
         *args : torch.Tensor
-            The tensors to merge (concatenated along the channel dimension).
+            Tensors to merge. ``cat`` concatenates them. ``interleave`` alternates
+            the channels of two tensors.
 
         Returns
         -------
         torch.Tensor
             The merged tensor.
         """
-        # Concatenate the input tensors along dim=1
-        x = torch.cat(args, dim=1)
-
-        # Pass the concatenated tensor through the conv layer
-        x = self.layer(x)
-
-        return x
+        if self.merge_type == "interleave":
+            x = interleave(*args)
+        else:
+            x = torch.cat(args, dim=1)
+        return self.layer(x)
 
 
 class MergeLowRes(MergeLayer):
@@ -984,6 +1203,33 @@ class TopDownLayer(nn.Module):
     analytical_kl : bool, optional
         Whether to compute the KL divergence analytically instead of by a
         single-sample Monte Carlo estimate. Default is `False`.
+    res_block_type : {"bacdbacd", "bacbac"}, optional
+        Layout forwarded to each residual block. Default is ``bacdbacd``.
+    gate_nonlin : Callable or None, optional
+        Gate activation forwarded to each residual block. ``None`` uses
+        ``nonlin``. Default is ``None``.
+    scale_initialisation : bool, optional
+        Scale flag forwarded to each residual block. Default is False.
+    resample_type : {"strided", "interpolate"}, optional
+        Resampling operator forwarded to each block. Default is ``"strided"``.
+    resample_each_block : bool, optional
+        When True, every block resamples by ``resample_scale``. When False, only
+        the first ``upsampling_steps`` blocks resample. Default is False.
+    resample_scale : Sequence of int or None, optional
+        Per-axis resampling factor. ``None`` uses ``conv_strides``. Default is
+        ``None``.
+    merge_type : {"cat", "interleave"}, optional
+        How the top-down merge and the skip merger combine their inputs.
+        Default is ``"cat"``.
+    latent_std : {"stable_logvar", "softplus"}, optional
+        How the stochastic block turns the second parameter half into a
+        standard deviation. Default is ``"stable_logvar"``.
+    stochastic_padding_mode : {"zeros", "reflect"}, optional
+        Padding mode of the stochastic-block convolutions. Default is
+        ``"zeros"``.
+    crop_q_to_even : bool, optional
+        When True, the stochastic block crops inference parameters to even
+        spatial sizes and crops the prior to that size. Default is True.
     """
 
     def __init__(
@@ -1005,6 +1251,16 @@ class TopDownLayer(nn.Module):
         normalize_latent_factor: float = 1.0,
         stochastic_use_naive_exponential: bool = False,
         analytical_kl: bool = False,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        gate_nonlin: Callable | None = None,
+        scale_initialisation: bool = False,
+        resample_type: Literal["strided", "interpolate"] = "strided",
+        resample_each_block: bool = False,
+        resample_scale: Sequence[int] | None = None,
+        merge_type: Literal["cat", "interleave"] = "cat",
+        latent_std: Literal["stable_logvar", "softplus"] = "stable_logvar",
+        stochastic_padding_mode: Literal["zeros", "reflect"] = "zeros",
+        crop_q_to_even: bool = True,
     ):
         """
         Constructor.
@@ -1075,6 +1331,33 @@ class TopDownLayer(nn.Module):
         analytical_kl : bool, optional
             Whether to compute the KL divergence analytically instead of by a
             single-sample Monte Carlo estimate. Default is `False`.
+        res_block_type : {"bacdbacd", "bacbac"}, optional
+            Layout forwarded to each residual block. Default is ``bacdbacd``.
+        gate_nonlin : Callable or None, optional
+            Gate activation forwarded to each residual block. ``None`` uses
+            ``nonlin``. Default is ``None``.
+        scale_initialisation : bool, optional
+            Scale flag forwarded to each residual block. Default is False.
+        resample_type : {"strided", "interpolate"}, optional
+            Resampling operator forwarded to each block. Default is ``"strided"``.
+        resample_each_block : bool, optional
+            When True, every block resamples by ``resample_scale``. When False,
+            only the first ``upsampling_steps`` blocks resample. Default is False.
+        resample_scale : Sequence of int or None, optional
+            Per-axis resampling factor. ``None`` uses ``conv_strides``. Default
+            is ``None``.
+        merge_type : {"cat", "interleave"}, optional
+            How the top-down merge and the skip merger combine their inputs.
+            Default is ``"cat"``.
+        latent_std : {"stable_logvar", "softplus"}, optional
+            How the stochastic block turns the second parameter half into a
+            standard deviation. Default is ``"stable_logvar"``.
+        stochastic_padding_mode : {"zeros", "reflect"}, optional
+            Padding mode of the stochastic-block convolutions. Default is
+            ``"zeros"``.
+        crop_q_to_even : bool, optional
+            When True, the stochastic block crops inference parameters to even
+            spatial sizes and crops the prior to that size. Default is True.
         """
         super().__init__()
 
@@ -1102,7 +1385,9 @@ class TopDownLayer(nn.Module):
         block_list = []
         for _ in range(n_res_blocks):
             do_resample = False
-            if ups_left > 0:
+            if resample_each_block:
+                do_resample = True
+            elif ups_left > 0:
                 do_resample = True
                 ups_left -= 1
             block_list.append(
@@ -1114,6 +1399,11 @@ class TopDownLayer(nn.Module):
                     upsample=do_resample,
                     dropout=dropout,
                     gated=True,
+                    res_block_type=res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=scale_initialisation,
+                    resample_type=resample_type,
+                    resample_scale=resample_scale,
                 )
             )
         self.deterministic_block = nn.Sequential(*block_list)
@@ -1129,6 +1419,9 @@ class TopDownLayer(nn.Module):
             vanilla_latent_hw=vanilla_latent_hw,
             use_naive_exponential=stochastic_use_naive_exponential,
             analytical_kl=analytical_kl,
+            latent_std=latent_std,
+            stochastic_padding_mode=stochastic_padding_mode,
+            crop_q_to_even=crop_q_to_even,
         )
 
         if not is_top_layer:
@@ -1139,6 +1432,10 @@ class TopDownLayer(nn.Module):
                 conv_strides=conv_strides,
                 nonlin=nonlin,
                 dropout=dropout,
+                res_block_type=res_block_type,
+                gate_nonlin=gate_nonlin,
+                scale_initialisation=scale_initialisation,
+                merge_type=merge_type,
             )
 
             # Skip connection that goes around the stochastic top-down layer
@@ -1148,6 +1445,10 @@ class TopDownLayer(nn.Module):
                     conv_strides=conv_strides,
                     nonlin=nonlin,
                     dropout=dropout,
+                    res_block_type=res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=scale_initialisation,
+                    merge_type=merge_type,
                 )
 
     def sample_from_q(
@@ -1170,8 +1471,8 @@ class TopDownLayer(nn.Module):
             The tensor defining the parameters /mu_q and /sigma_q computed during the
             bottom-up deterministic pass at the correspondent hierarchical layer.
         var_clip_max : float, optional
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped. Default is `None`.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``. Default is `None`.
         mask : Union[None, torch.Tensor], optional
             A tensor that is used to mask the sampled latent tensor. Default is `None`.
 
@@ -1214,7 +1515,8 @@ class TopDownLayer(nn.Module):
             above.
         n_img_prior : int or None
             The number of images to be generated from the unconditional prior
-            distribution p(z_L).
+            distribution p(z_L). A 4D prior is expanded along the batch. Any
+            other rank is repeated along the batch.
 
         Returns
         -------
@@ -1225,9 +1527,10 @@ class TopDownLayer(nn.Module):
         if self.is_top_layer:
             p_params = self.top_prior_params
 
-            # Sample specific number of images by expanding the prior
-            if n_img_prior is not None:
+            if n_img_prior is not None and p_params.ndim == 4:
                 p_params = p_params.expand(n_img_prior, -1, -1, -1)
+            elif n_img_prior is not None:
+                p_params = p_params.repeat_interleave(n_img_prior, dim=0)
 
         # Else the input from the layer above is p_params itself
         else:
@@ -1287,8 +1590,8 @@ class TopDownLayer(nn.Module):
             Whether to use the uncoditional distribution p(z) to sample latents in
             prediction mode.
         var_clip_max : float
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``.
 
         Returns
         -------
