@@ -143,11 +143,14 @@ def create_advanced_cryocare_config(
     optimizer : {"Adam", "Adamax", "SGD"}, default="Adam"
         Optimizer to use.
     optimizer_params : dict, optional
-        Optimizer parameters. The CryoCARE default learning rate is used when omitted.
+        Optimizer parameters. If `lr` is not specified, the CryoCARE reference
+        learning rate (4e-4) is used.
     lr_scheduler : {"ReduceLROnPlateau", "StepLR"}, default="ReduceLROnPlateau"
         Learning-rate scheduler to use.
     lr_scheduler_params : dict, optional
-        Scheduler parameters.
+        Scheduler parameters. For `ReduceLROnPlateau`, unspecified `factor`,
+        `patience` and `threshold` are set to CryoCARE's reference values (0.5, 10
+        and 0).
     train_dataloader_params : dict, optional
         Training dataloader parameters. `shuffle` defaults to `True` if not
         specified.
@@ -208,7 +211,7 @@ def create_advanced_cryocare_config(
     algorithm_config = CryoCAREAlgorithm(
         optimizer=OptimizerConfig(
             name=optimizer,
-            parameters=optimizer_params or {"lr": 4e-4},
+            parameters=optimizer_params or {},
         ),
         lr_scheduler=LrSchedulerConfig(
             name=lr_scheduler,

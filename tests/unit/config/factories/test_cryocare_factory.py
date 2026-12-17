@@ -3,6 +3,10 @@
 import pytest
 
 from careamics.config.algorithms import CryoCAREAlgorithm
+from careamics.config.algorithms.cryocare_algorithm_config import (
+    CRYOCARE_LEARNING_RATE,
+    CRYOCARE_REDUCE_LR_PARAMETERS,
+)
 from careamics.config.cryocare_configuration import CryoCAREConfiguration
 from careamics.config.data import (
     CryoCAREDataConfig,
@@ -141,3 +145,52 @@ def test_early_stopping_params_are_propagated() -> None:
     config = _create_config(early_stopping_params={"patience": 7})
 
     assert config.training_config.early_stopping_params["patience"] == 7
+
+
+def test_default_optimizer() -> None:
+    """Default to Adam with the reference learning rate."""
+    config = _create_config()
+
+    assert config.algorithm_config.optimizer.name == "Adam"
+    assert config.algorithm_config.optimizer.parameters == {
+        "lr": CRYOCARE_LEARNING_RATE
+    }
+
+
+def test_optimizer_params_keep_learning_rate() -> None:
+    """Keep the reference learning rate when other optimizer parameters are passed."""
+    config = _create_config(optimizer_params={"weight_decay": 1e-5})
+
+    assert config.algorithm_config.optimizer.parameters == {
+        "lr": CRYOCARE_LEARNING_RATE,
+        "weight_decay": 1e-5,
+    }
+
+
+def test_optimizer_params_learning_rate() -> None:
+    """Use the learning rate passed in the optimizer parameters."""
+    config = _create_config(optimizer="Adamax", optimizer_params={"lr": 1e-3})
+
+    assert config.algorithm_config.optimizer.name == "Adamax"
+    assert config.algorithm_config.optimizer.parameters == {"lr": 1e-3}
+
+
+def test_default_lr_scheduler() -> None:
+    """Default to ReduceLROnPlateau with the reference parameters."""
+    config = _create_config()
+
+    assert config.algorithm_config.lr_scheduler.name == "ReduceLROnPlateau"
+    assert (
+        config.algorithm_config.lr_scheduler.parameters == CRYOCARE_REDUCE_LR_PARAMETERS
+    )
+
+
+def test_lr_scheduler_params_keep_reference_parameters() -> None:
+    """Keep unspecified reference parameters when scheduler parameters are passed."""
+    config = _create_config(lr_scheduler_params={"factor": 0.2})
+
+    assert config.algorithm_config.lr_scheduler.parameters == {
+        "factor": 0.2,
+        "patience": 10,
+        "threshold": 0.0,
+    }

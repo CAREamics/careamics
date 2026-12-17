@@ -1,12 +1,15 @@
 """CryoCARE algorithm configuration."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from bioimageio.spec.generic.v0_3 import CiteEntry
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, field_validator
 
 from careamics.config.architectures import UNetConfig
-from careamics.config.lightning.optimizer_configs import OptimizerConfig
+from careamics.config.lightning.optimizer_configs import (
+    LrSchedulerConfig,
+    OptimizerConfig,
+)
 from careamics.references.cryocare import (
     CRYOCARE,
     CRYOCARE_DESCRIPTION,
@@ -14,6 +17,16 @@ from careamics.references.cryocare import (
 )
 
 from .unet_algorithm_config import UNetBasedAlgorithm
+
+CRYOCARE_LEARNING_RATE = 4e-4
+"""Reference learning rate of cryoCARE."""
+
+CRYOCARE_REDUCE_LR_PARAMETERS: dict[str, Any] = {
+    "factor": 0.5,
+    "patience": 10,
+    "threshold": 0.0,
+}
+"""Reference `ReduceLROnPlateau` parameters of cryoCARE."""
 
 
 def _default_cryocare_model() -> UNetConfig:
@@ -95,9 +108,73 @@ class CryoCAREAlgorithm(UNetBasedAlgorithm):
     """The constrained three-dimensional U-Net used by CryoCARE."""
 
     optimizer: OptimizerConfig = Field(
-        default_factory=lambda: OptimizerConfig(name="Adam", parameters={"lr": 4e-4})
+        default_factory=lambda: OptimizerConfig(
+            name="Adam", parameters={"lr": CRYOCARE_LEARNING_RATE}
+        )
     )
-    """Adam optimizer with CryoCARE's reference learning rate."""
+    """Optimizer, Adam with CryoCARE's reference learning rate by default. The
+    reference learning rate is used whenever `lr` is not specified."""
+
+    @field_validator("optimizer", mode="after")
+    @classmethod
+    def set_default_learning_rate(cls, optimizer: OptimizerConfig) -> OptimizerConfig:
+        """Set CryoCARE's reference learning rate if `lr` is not specified.
+
+        Parameters
+        ----------
+        optimizer : OptimizerConfig
+            Optimizer configuration.
+
+        Returns
+        -------
+        OptimizerConfig
+            Optimizer configuration with a learning rate.
+        """
+        if "lr" in optimizer.parameters:
+            return optimizer
+
+        return OptimizerConfig(
+            name=optimizer.name,
+            parameters={"lr": CRYOCARE_LEARNING_RATE, **optimizer.parameters},
+        )
+
+    lr_scheduler: LrSchedulerConfig = Field(
+        default_factory=lambda: LrSchedulerConfig(
+            name="ReduceLROnPlateau", parameters=dict(CRYOCARE_REDUCE_LR_PARAMETERS)
+        )
+    )
+    """Learning rate scheduler, `ReduceLROnPlateau` with CryoCARE's reference
+    parameters by default. For `ReduceLROnPlateau`, the reference parameters are
+    used whenever they are not specified."""
+
+    @field_validator("lr_scheduler", mode="after")
+    @classmethod
+    def set_default_reduce_lr_parameters(
+        cls, lr_scheduler: LrSchedulerConfig
+    ) -> LrSchedulerConfig:
+        """Set CryoCARE's reference parameters for `ReduceLROnPlateau`.
+
+        Parameters that are not specified are set to CryoCARE's reference values.
+
+        Parameters
+        ----------
+        lr_scheduler : LrSchedulerConfig
+            Learning rate scheduler configuration.
+
+        Returns
+        -------
+        LrSchedulerConfig
+            Learning rate scheduler configuration with reference parameters.
+        """
+        if lr_scheduler.name != "ReduceLROnPlateau" or all(
+            key in lr_scheduler.parameters for key in CRYOCARE_REDUCE_LR_PARAMETERS
+        ):
+            return lr_scheduler
+
+        return LrSchedulerConfig(
+            name=lr_scheduler.name,
+            parameters={**CRYOCARE_REDUCE_LR_PARAMETERS, **lr_scheduler.parameters},
+        )
 
     def get_algorithm_friendly_name(self) -> str:
         """Return the friendly algorithm name.
