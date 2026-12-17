@@ -172,3 +172,32 @@ def test_optimizer_params_learning_rate() -> None:
 
     assert config.algorithm_config.optimizer.name == "Adamax"
     assert config.algorithm_config.optimizer.parameters == {"lr": 1e-3}
+
+
+def test_default_model() -> None:
+    """Use the CryoCARE default model when no model parameters are passed."""
+    config = _create_config()
+
+    assert config.algorithm_config.model == CryoCAREAlgorithm().model
+
+
+def test_model_params_update_default_model() -> None:
+    """Apply model parameters on top of the CryoCARE default model."""
+    default_model = CryoCAREAlgorithm().model
+    config = _create_config(model_params={"depth": 2, "num_channels_init": 32})
+
+    model = config.algorithm_config.model
+    assert model.depth == 2
+    assert model.num_channels_init == 32
+    assert model.conv_dims == default_model.conv_dims
+    assert model.residual == default_model.residual
+    assert model.use_batch_norm == default_model.use_batch_norm
+
+
+@pytest.mark.parametrize(
+    "model_params", [{"conv_dims": 2}, {"in_channels": 2}, {"n2v2": True}]
+)
+def test_model_params_respect_cryocare_constraints(model_params: dict) -> None:
+    """Reject model parameters incompatible with CryoCARE."""
+    with pytest.raises(ValueError, match="Invalid cryoCARE UNet configuration"):
+        _create_config(model_params=model_params)

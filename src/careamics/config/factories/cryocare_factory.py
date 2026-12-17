@@ -16,6 +16,7 @@ from careamics.config.lightning.optimizer_configs import (
 )
 
 from .config_discriminators import instantiate_norm_config
+from .data_factory import SupportedPatchFilterConfig
 from .training_factory import create_training_configuration, update_trainer_params
 
 
@@ -84,9 +85,11 @@ def create_advanced_cryocare_config(
     # advanced parameters
     in_memory: bool | None = None,
     normalization: NormalizationStr | NormalizationConfig = "mean_std",
+    patch_filter_config: SupportedPatchFilterConfig | None = None,
     # lightning parameters
     num_workers: int = -1,
     trainer_params: dict[str, Any] | None = None,
+    model_params: dict[str, Any] | None = None,
     optimizer: Literal["Adam", "Adamax", "SGD"] = "Adam",
     optimizer_params: dict[str, Any] | None = None,
     lr_scheduler: Literal["ReduceLROnPlateau", "StepLR"] = "ReduceLROnPlateau",
@@ -136,10 +139,18 @@ def create_advanced_cryocare_config(
         strategy name is given, targets are normalized with the input statistics
         (`target_mode="same_as_input"`). A warning is raised if a normalization
         configuration with a different `target_mode` is passed.
+    patch_filter_config : SupportedPatchFilterConfig or None, default=None
+        Configuration for patch filtering. Patch filtering reduces the probability of
+        background patches being selected during training. If `None`, no patch filter
+        is applied.
     num_workers : int, default=-1
         Number of dataloader workers. `-1` uses the platform default.
     trainer_params : dict, optional
         Additional Lightning Trainer parameters.
+    model_params : dict, optional
+        UNet parameters (e.g. `depth`, `num_channels_init`), applied on top of the
+        CryoCARE default model. The model must be a 3D UNet with a single input and
+        output channel.
     optimizer : {"Adam", "Adamax", "SGD"}, default="Adam"
         Optimizer to use.
     optimizer_params : dict, optional
@@ -191,6 +202,8 @@ def create_advanced_cryocare_config(
         data_kwargs["in_memory"] = in_memory
     if seed is not None:
         data_kwargs["seed"] = seed
+    if patch_filter_config is not None:
+        data_kwargs["patch_filter"] = patch_filter_config
 
     data_config = CryoCAREDataConfig(
         mode="training",
@@ -206,7 +219,15 @@ def create_advanced_cryocare_config(
         **data_kwargs,
     )
 
+    default_model = CryoCAREAlgorithm().model
+    model_config = {
+        "architecture": default_model.architecture,
+        **default_model.model_dump(),
+        **(model_params or {}),
+    }
+
     algorithm_config = CryoCAREAlgorithm(
+        model=model_config,
         optimizer=OptimizerConfig(
             name=optimizer,
             parameters=optimizer_params or {},
