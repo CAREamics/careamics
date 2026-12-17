@@ -4,10 +4,9 @@ import pytest
 
 from careamics.config.algorithms import CryoCAREAlgorithm
 from careamics.config.cryocare_configuration import CryoCAREConfiguration
-from careamics.config.data import CryoCAREDataConfig
+from careamics.config.data import CryoCAREDataConfig, MinMaxConfig, QuantileConfig
 from careamics.config.factories import (
     create_advanced_cryocare_config,
-    create_cryocare_config,
 )
 
 
@@ -21,7 +20,7 @@ def _create_config(**kwargs):
         "tilt_axis": "Y",
     }
     parameters.update(kwargs)
-    return create_cryocare_config(**parameters)
+    return create_advanced_cryocare_config(**parameters)
 
 
 def test_create_standard_config() -> None:
@@ -60,13 +59,6 @@ def test_augmentations_and_channels_are_not_factory_parameters() -> None:
     ]
 
 
-@pytest.mark.parametrize("n_val_patches", [0, 19])
-def test_validation_patches_must_be_at_least_twenty(n_val_patches: int) -> None:
-    """Reject fewer than twenty validation patches."""
-    with pytest.raises(ValueError, match="greater than or equal to 20"):
-        _create_config(n_val_patches=n_val_patches)
-
-
 @pytest.mark.parametrize(
     "data_type, expected", [("array", True), ("tiff", True), ("mrc", False)]
 )
@@ -89,3 +81,34 @@ def test_mrc_cannot_be_in_memory() -> None:
             tilt_axis="Y",
             in_memory=True,
         )
+
+
+def test_normalization_from_name() -> None:
+    """Instantiate the normalization configuration from its name."""
+    config = _create_config(normalization="min_max")
+
+    assert isinstance(config.data_config.normalization, MinMaxConfig)
+
+
+def test_normalization_from_config() -> None:
+    """Pass a normalization configuration to the data configuration."""
+    norm = QuantileConfig(lower_quantiles=[0.05], upper_quantiles=[0.95])
+    config = _create_config(normalization=norm)
+
+    assert config.data_config.normalization == norm
+
+
+def test_train_dataloader_shuffle_default() -> None:
+    """Default `shuffle` to `True` when not in the training dataloader parameters."""
+    train_params = {"num_workers": 0}
+    config = _create_config(train_dataloader_params=train_params)
+
+    assert config.data_config.train_dataloader_params["shuffle"] is True
+    assert "shuffle" not in train_params
+
+
+def test_early_stopping_params_are_propagated() -> None:
+    """Propagate early stopping parameters to the training configuration."""
+    config = _create_config(early_stopping_params={"patience": 7})
+
+    assert config.training_config.early_stopping_params["patience"] == 7

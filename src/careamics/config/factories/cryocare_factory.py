@@ -6,11 +6,16 @@ from typing import Any, Literal
 from careamics.config.algorithms import CryoCAREAlgorithm
 from careamics.config.cryocare_configuration import CryoCAREConfiguration
 from careamics.config.data import CryoCAREDataConfig, DataInputFormat
+from careamics.config.data.normalization_config import (
+    NormalizationConfig,
+    NormalizationStr,
+)
 from careamics.config.lightning.optimizer_configs import (
     LrSchedulerConfig,
     OptimizerConfig,
 )
 
+from .config_discriminators import instantiate_norm_config
 from .training_factory import create_training_configuration, update_trainer_params
 
 
@@ -52,7 +57,7 @@ def create_cryocare_config(
         Fraction of the reconstructed stack reserved for validation along the tilt axis.
     n_val_patches : int, default=50
         Number of validation patches to draw from the validation region. Must be
-        positive.
+        at least 20.
 
     Returns
     -------
@@ -78,8 +83,7 @@ def create_advanced_cryocare_config(
     n_val_patches: int = 50,
     # advanced parameters
     in_memory: bool | None = None,
-    normalization: Literal["mean_std", "min_max", "quantile", "none"] = "mean_std",
-    normalization_params: dict[str, Any] | None = None,
+    normalization: NormalizationStr | NormalizationConfig = "mean_std",
     # lightning parameters
     num_workers: int = -1,
     trainer_params: dict[str, Any] | None = None,
@@ -90,6 +94,7 @@ def create_advanced_cryocare_config(
     train_dataloader_params: dict[str, Any] | None = None,
     val_dataloader_params: dict[str, Any] | None = None,
     checkpoint_params: dict[str, Any] | None = None,
+    early_stopping_params: dict[str, Any] | None = None,
     logger: Literal["wandb", "tensorboard", "none"] = "none",
     # reproducibility
     seed: int | None = None,
@@ -120,16 +125,14 @@ def create_advanced_cryocare_config(
         Fraction of the reconstructed stack reserved for validation along the tilt axis.
     n_val_patches : int, default=50
         Number of validation patches to draw from the validation region. Must be
-        positive.
+        at least 20.
     in_memory : bool or None, default=None
         Whether to load all data into memory. This is only supported for 'array',
         'tiff' and 'custom' data types. If `None`, defaults to `True` for 'array',
         'tiff' and 'custom', and `False` for 'zarr', 'czi' and 'mrc' data types. Must
         be `True` for 'array'.
-    normalization : {"mean_std", "min_max", "quantile", "none"}
-        Normalization strategy. Default is `mean_std`.
-    normalization_params : dict, optional
-        Parameters for the selected normalization strategy.
+    normalization : NormalizationStr or NormalizationConfig, default="mean_std"
+        Normalization strategy to use, or a normalization configuration.
     num_workers : int, default=-1
         Number of dataloader workers. `-1` uses the platform default.
     trainer_params : dict, optional
@@ -143,11 +146,15 @@ def create_advanced_cryocare_config(
     lr_scheduler_params : dict, optional
         Scheduler parameters.
     train_dataloader_params : dict, optional
-        Training dataloader parameters.
+        Training dataloader parameters. `shuffle` defaults to `True` if not
+        specified.
     val_dataloader_params : dict, optional
         Validation dataloader parameters.
     checkpoint_params : dict, optional
         Model checkpoint parameters.
+    early_stopping_params : dict, optional
+        Parameters for the early stopping callback, see PyTorch Lightning documentation
+        (`EarlyStopping`) for the list of available parameters.
     logger : {"wandb", "tensorboard", "none"}, default="none"
         Logger to use.
     seed : int or None, default=None
@@ -158,15 +165,20 @@ def create_advanced_cryocare_config(
     CryoCAREConfiguration
         Configuration for training CryoCARE.
     """
-    norm_config: dict[str, Any] = {"name": normalization}
-    if normalization_params is not None:
-        norm_config.update(normalization_params)
+    norm_config = (
+        instantiate_norm_config({"name": normalization})
+        if isinstance(normalization, str)
+        else normalization
+    )
 
     data_kwargs: dict[str, Any] = {}
     if num_workers != -1:
         data_kwargs["num_workers"] = num_workers
     if train_dataloader_params is not None:
-        data_kwargs["train_dataloader_params"] = train_dataloader_params
+        data_kwargs["train_dataloader_params"] = {
+            "shuffle": True,
+            **train_dataloader_params,
+        }
     if val_dataloader_params is not None:
         data_kwargs["val_dataloader_params"] = val_dataloader_params
     if in_memory is not None:
@@ -208,6 +220,7 @@ def create_advanced_cryocare_config(
         ),
         logger=logger,
         checkpoint_params=checkpoint_params,
+        early_stopping_params=early_stopping_params,
     )
 
     return CryoCAREConfiguration(
