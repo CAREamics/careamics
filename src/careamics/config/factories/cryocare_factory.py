@@ -77,6 +77,7 @@ def create_advanced_cryocare_config(
     validation_fraction: float = 0.1,
     n_val_patches: int = 50,
     # advanced parameters
+    in_memory: bool | None = None,
     normalization: Literal["mean_std", "min_max", "quantile", "none"] = "mean_std",
     normalization_params: dict[str, Any] | None = None,
     # lightning parameters
@@ -120,6 +121,11 @@ def create_advanced_cryocare_config(
     n_val_patches : int, default=50
         Number of validation patches to draw from the validation region. Must be
         positive.
+    in_memory : bool or None, default=None
+        Whether to load all data into memory. This is only supported for 'array',
+        'tiff' and 'custom' data types. If `None`, defaults to `True` for 'array',
+        'tiff' and 'custom', and `False` for 'zarr', 'czi' and 'mrc' data types. Must
+        be `True` for 'array'.
     normalization : {"mean_std", "min_max", "quantile", "none"}
         Normalization strategy. Default is `mean_std`.
     normalization_params : dict, optional
@@ -163,8 +169,8 @@ def create_advanced_cryocare_config(
         data_kwargs["train_dataloader_params"] = train_dataloader_params
     if val_dataloader_params is not None:
         data_kwargs["val_dataloader_params"] = val_dataloader_params
-    # if in_memory is not None:
-    #     data_kwargs["in_memory"] = in_memory
+    if in_memory is not None:
+        data_kwargs["in_memory"] = in_memory
     if seed is not None:
         data_kwargs["seed"] = seed
 

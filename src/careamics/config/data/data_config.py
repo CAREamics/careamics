@@ -366,8 +366,8 @@ def default_in_memory(validated_params: dict[str, Any]) -> bool:
     """Default factory for the `in_memory` field.
 
     Based on the value of `data_type`, set the default for `in_memory` to `True` if
-    the data type is 'array', 'tiff', or 'custom', and to `False` otherwise (`zarr`
-    or 'czi').
+    the data type is 'array', 'tiff', or 'custom', and to `False` otherwise ('zarr',
+    'czi' or 'mrc').
 
     Parameters
     ----------
@@ -379,7 +379,7 @@ def default_in_memory(validated_params: dict[str, Any]) -> bool:
     bool
         Default value for the `in_memory` field.
     """
-    return validated_params.get("data_type") not in ("zarr", "czi")
+    return validated_params.get("data_type") not in ("zarr", "czi", "mrc")
 
 
 def _create_mask_filter(
@@ -473,8 +473,8 @@ class DataConfig(BaseModel, Generic[AugmentationT]):
     in_memory: bool = Field(default_factory=default_in_memory, validate_default=True)
     """Whether to load all data into memory. This is only supported for 'array',
     'tiff' and 'custom' data types. Must be `True` for `array`. If `None`, defaults to
-    `True` for 'array', 'tiff' and `custom`, and `False` for 'zarr' and 'czi' data
-    types."""
+    `True` for 'array', 'tiff' and `custom`, and `False` for 'zarr', 'czi' and 'mrc'
+    data types."""
 
     n_val_patches: int = Field(default=8, ge=0, validate_default=True)
     """The number of patches to set aside for validation during training. This parameter
@@ -639,7 +639,7 @@ class DataConfig(BaseModel, Generic[AugmentationT]):
         """
         data_type = info.data.get("data_type")
 
-        if in_memory and data_type in ("czi", "zarr"):
+        if in_memory and data_type in ("czi", "zarr", "mrc"):
             raise ValueError(f"`in_memory` not supported for `data_type` {data_type}.")
 
         if not in_memory and data_type == "array":

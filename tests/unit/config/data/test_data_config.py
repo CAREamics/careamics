@@ -194,7 +194,7 @@ class TestDefaultInMemory:
     def test_default_true(self, data_type):
         assert default_in_memory({"data_type": data_type})
 
-    @pytest.mark.parametrize("data_type", ["zarr", "czi"])
+    @pytest.mark.parametrize("data_type", ["zarr", "czi", "mrc"])
     def test_default_false(self, data_type):
         assert not default_in_memory({"data_type": data_type})
 
@@ -207,8 +207,8 @@ class TestInMemoryValidation:
         with pytest.raises(ValueError, match="`in_memory` must be True"):
             DataConfig(**cfg)
 
-    @pytest.mark.parametrize("data_type", ["zarr", "czi"])
-    def test_zarr_czi_cannot_be_in_memory(self, data_type):
+    @pytest.mark.parametrize("data_type", ["zarr", "czi", "mrc"])
+    def test_lazy_formats_cannot_be_in_memory(self, data_type):
         cfg = data_config_dict_testing(data_type=data_type, in_memory=True)
         with pytest.raises(ValueError, match="`in_memory` not supported"):
             DataConfig(**cfg)
