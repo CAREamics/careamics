@@ -375,6 +375,56 @@ class StableLogVar:
         self._lv = F.center_crop(self._lv, (size, size))
 
 
+class SoftplusStd(StableLogVar):
+    """Standard deviation given by the softplus of a raw scale tensor.
+
+    Parameters
+    ----------
+    raw_std : torch.Tensor
+        The tensor mapped to a standard deviation by softplus.
+    """
+
+    def __init__(self, raw_std: torch.Tensor):
+        """Constructor.
+
+        Parameters
+        ----------
+        raw_std : torch.Tensor
+            The tensor mapped to a standard deviation by softplus.
+        """
+        super().__init__(raw_std, enable_stable=False)
+
+    def get(self) -> torch.Tensor:
+        """Return the log-variance.
+
+        Returns
+        -------
+        torch.Tensor
+            The log-variance tensor.
+        """
+        return 2 * torch.log(self.get_std())
+
+    def get_var(self) -> torch.Tensor:
+        """Compute the variance.
+
+        Returns
+        -------
+        torch.Tensor
+            The variance tensor.
+        """
+        return self.get_std().pow(2)
+
+    def get_std(self) -> torch.Tensor:
+        """Compute the standard deviation.
+
+        Returns
+        -------
+        torch.Tensor
+            The standard-deviation tensor.
+        """
+        return nn.functional.softplus(self._lv)
+
+
 class StableMean:
     """Thin wrapper around a mean tensor exposing stable-distribution helpers.
 
@@ -572,3 +622,75 @@ def kl_normal_mc(z, p_mulv, q_mulv):
     p_distrib = Normal(p_mu.get(), p_std)
     q_distrib = Normal(q_mu.get(), q_std)
     return q_distrib.log_prob(z) - p_distrib.log_prob(z)
+
+
+def interleave(tensor1: torch.Tensor, tensor2: torch.Tensor) -> torch.Tensor:
+    """Interleave two tensors along the channel axis.
+
+    Parameters
+    ----------
+    tensor1 : torch.Tensor
+        First tensor.
+    tensor2 : torch.Tensor
+        Second tensor. Must have the same shape as ``tensor1``.
+
+    Returns
+    -------
+    torch.Tensor
+        Tensor whose channels are ``tensor1`` and ``tensor2`` alternating,
+        starting with ``tensor1``.
+
+    Raises
+    ------
+    ValueError
+        If the tensors have different shapes.
+    """
+    if tensor1.shape != tensor2.shape:
+        raise ValueError(
+            f"Tensors must have the same shape, got {tensor1.shape} and "
+            f"{tensor2.shape}."
+        )
+    stacked = torch.stack((tensor1, tensor2), dim=2)
+    batch, channels = stacked.shape[:2]
+    return stacked.reshape(batch, 2 * channels, *stacked.shape[3:])
+
+
+class LinearUpsample(nn.Module):
+    """Upsample each spatial axis by linear interpolation.
+
+    Parameters
+    ----------
+    scale_factor : Sequence of int
+        Scale factor along each spatial axis.
+    """
+
+    def __init__(self, scale_factor: Sequence[int]) -> None:
+        """Constructor.
+
+        Parameters
+        ----------
+        scale_factor : Sequence of int
+            Scale factor along each spatial axis.
+        """
+        super().__init__()
+        self.scale_factor = [int(factor) for factor in scale_factor]
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Upsample the input.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Input tensor of shape (N, C, *spatial).
+
+        Returns
+        -------
+        torch.Tensor
+            The upsampled tensor.
+        """
+        mode = {1: "linear", 2: "bilinear", 3: "trilinear"}[x.dim() - 2]
+        return nn.functional.interpolate(
+            x,
+            scale_factor=[float(factor) for factor in self.scale_factor],
+            mode=mode,
+        )
