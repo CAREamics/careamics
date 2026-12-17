@@ -1,5 +1,6 @@
 """Main interface for training and predicting with CAREamics."""
 
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
@@ -741,6 +742,7 @@ class CAREamist:
         channels: Sequence[int] | Literal["all"] | None = None,
         in_memory: bool | None = None,
         loading: Loading = None,
+        ome_scale: str | None = None,
     ) -> CareamicsDataModule:
         """Create prediction data module.
 
@@ -777,6 +779,8 @@ class CAREamist:
         loading : Loading, default=None
             Loading strategy for prediction data if data type (either from training
             configuration or specified) is `"custom"`.
+        ome_scale : str or None, default=None
+            OME scale to use when loading OME-Zarr files.
 
         Returns
         -------
@@ -784,6 +788,21 @@ class CAREamist:
             Prediction data module.
         """
         dataloader_params: dict[str, Any] | None = None
+        if (
+            data_type == "zarr"
+            and ome_scale is not None
+            and ome_scale != self.config.data_config.ome_scale
+        ):
+            warnings.warn(
+                f"The requested prediction `ome_scale` ({ome_scale}) differs from the "
+                f"training scale ({self.config.data_config.ome_scale}). Ensure both "
+                f"names refer to the same physical OME-NGFF scale. Predicting on a "
+                f"different physical scale than the model was trained on will lead "
+                f"to degraded performances and untrustworthy results.",
+                UserWarning,
+                stacklevel=2,
+            )
+
         if num_workers is not None:
             dataloader_params = {"num_workers": num_workers}
 
@@ -801,6 +820,7 @@ class CAREamist:
             new_target_axes=output_axes,
             new_channels=channels,
             new_in_memory=in_memory,
+            new_ome_scale=ome_scale,
         )
 
         # validate new data config against the rest of the configuration by triggering
@@ -898,6 +918,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: ReadFuncLoading | None = None,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # ALGORITHM-SPECIFIC PARAMS
         n_predictions: None = None,
         segmentation_output: SegPredictionOutput | None = None,
@@ -922,6 +943,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: ImageStackLoading = ...,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # ALGORITHM-SPECIFIC PARAMS
         n_predictions: None = None,
         segmentation_output: SegPredictionOutput | None = None,
@@ -945,6 +967,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: ReadFuncLoading | None = None,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # ALGORITHM-SPECIFIC PARAMS
         n_predictions: int,
     ) -> OutputTypeWithUncertainty: ...
@@ -967,6 +990,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: ImageStackLoading = ...,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # ALGORITHM-SPECIFIC PARAMS
         n_predictions: int,
     ) -> OutputTypeWithUncertainty: ...
@@ -989,6 +1013,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: Loading = None,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # ALGORITHM-SPECIFIC PARAMS
         n_predictions: int | None = None,
         segmentation_output: SegPredictionOutput | None = None,
@@ -1050,6 +1075,8 @@ class CAREamist:
             checkpoint record. If neither is available, uses the in-memory model.
             Call `CAREamist.get_checkpoints` to inspect the checkpoint record and its
             available checkpoints.
+        ome_scale : str or None, default=None
+            OME scale to use when loading OME-Zarr files.
         n_predictions : int, optional
             Number of stochastic predictions to draw per input and average into the
             returned prediction. When set, the per-pixel standard deviation across
@@ -1060,7 +1087,6 @@ class CAREamist:
             likelihood variance and so under-estimates the total uncertainty.
         segmentation_output : {"mask", "probabilities"} or None, default=None
             Prediction output for segmentation models. If None, the value from
-            the algorithm configuration is used.
 
         Returns
         -------
@@ -1093,6 +1119,7 @@ class CAREamist:
             channels=channels,
             in_memory=in_memory,
             loading=loading,
+            ome_scale=ome_scale,
         )
 
         checkpoint = self._select_default_ckpt(checkpoint)
@@ -1162,6 +1189,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: ReadFuncLoading | None = None,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # WRITE OPTIONS
         write_type: DataOutputFormat | None = None,
         write_extension: str | None = None,
@@ -1192,6 +1220,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: ImageStackLoading = ...,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # WRITE OPTIONS
         write_type: DataOutputFormat | None = None,
         write_extension: str | None = None,
@@ -1221,6 +1250,7 @@ class CAREamist:
         in_memory: bool | None = None,
         loading: Loading = None,
         checkpoint: str | Path | None = None,
+        ome_scale: str | None = None,
         # WRITE OPTIONS
         write_type: DataOutputFormat | None = None,
         write_extension: str | None = None,
@@ -1297,6 +1327,8 @@ class CAREamist:
             checkpoint record. If neither is available, uses the in-memory model.
             Call `CAREamist.get_checkpoints` to inspect the checkpoint record and its
             available checkpoints.
+        ome_scale : str or None, default=None
+            OME scale to use when loading OME-Zarr files.
         write_type : DataOutputFormat, optional
             The data type to save as, includes custom. If None, defaults to "zarr"
             when the (effective) prediction `data_type` is "zarr", and "tiff"
@@ -1349,12 +1381,6 @@ class CAREamist:
                 raise ValueError(
                     "A `write_func` must be provided for custom write types."
                 )
-        if write_type == "zarr" and tile_size is None:
-            raise ValueError(
-                "Writing prediction to Zarr is only supported with tiling. Please "
-                "provide a value for `tile_size`, and optionally `tile_overlap`."
-            )
-
         tiled = tile_size is not None
         self.prediction_writer.set_writing_strategy(
             write_type=write_type,
@@ -1362,6 +1388,7 @@ class CAREamist:
             write_func=write_func,
             write_extension=write_extension,
             write_func_kwargs=write_func_kwargs,
+            zarr_backend=self.config.data_config.zarr_backend,
         )
 
         self.prediction_writer.enable_writing(True)
@@ -1382,6 +1409,7 @@ class CAREamist:
             channels=channels,
             in_memory=in_memory,
             loading=loading,
+            ome_scale=ome_scale,
         )
 
         self._update_model_parameters(segmentation_output=segmentation_output)

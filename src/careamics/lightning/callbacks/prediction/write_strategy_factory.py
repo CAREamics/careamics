@@ -3,6 +3,7 @@
 from typing import Any
 
 from careamics.config.support import SupportedData
+from careamics.dataset.image_stack.zarr_access import ZarrBackend, create_zarr_access
 from careamics.image_io import SupportedWriteType, WriteFunc, get_write_func
 
 from .image_write_strategy import ImageWriteStrategy
@@ -10,7 +11,7 @@ from .mrc_image_write_strategy import MrcImageWriteStrategy
 from .mrc_tile_write_strategy import MrcTileWriteStrategy
 from .tile_write_strategy import TileWriteStrategy
 from .write_strategy import WriteStrategy
-from .zarr_tile_write_strategy import ZarrTileWriteStrategy
+from .zarr import ZarrImageWriteStrategy, ZarrTileWriteStrategy
 
 
 def create_write_strategy(
@@ -19,6 +20,7 @@ def create_write_strategy(
     write_func: WriteFunc | None = None,
     write_extension: str | None = None,
     write_func_kwargs: dict[str, Any] | None = None,
+    zarr_backend: ZarrBackend = "zarr",
 ) -> WriteStrategy:
     """
     Create a write strategy from convenient parameters.
@@ -37,6 +39,9 @@ def create_write_strategy(
         `write_type` an extension to save the data with must be passed.
     write_func_kwargs : dict of {str: any}, optional
         Additional keyword arguments to be passed to the save function.
+    zarr_backend : {"zarr", "zarrs", "tensorstore"}, default="zarr"
+        Backend used to write Zarr arrays, only effective if `write_type` is set to
+        `zarr`.
 
     Returns
     -------
@@ -62,6 +67,8 @@ def create_write_strategy(
     if not tiled:
         if write_type == "mrc":
             write_strategy = MrcImageWriteStrategy()
+        elif write_type == "zarr":
+            write_strategy = ZarrImageWriteStrategy()
         else:
             write_func = select_write_func(write_type=write_type, write_func=write_func)
             write_extension = select_write_extension(
@@ -78,6 +85,7 @@ def create_write_strategy(
             write_func=write_func,
             write_extension=write_extension,
             write_func_kwargs=write_func_kwargs,
+            zarr_backend=zarr_backend,
         )
 
     return write_strategy
@@ -88,6 +96,7 @@ def _create_tiled_write_strategy(
     write_func: WriteFunc | None,
     write_extension: str | None,
     write_func_kwargs: dict[str, Any],
+    zarr_backend: ZarrBackend = "zarr",
 ) -> WriteStrategy:
     """
     Create a tiled write strategy.
@@ -107,6 +116,9 @@ def _create_tiled_write_strategy(
         `write_type` an extension to save the data with must be passed.
     write_func_kwargs : dict of {str: any}
         Additional keyword arguments to be passed to the save function.
+    zarr_backend : {"zarr", "zarrs", "tensorstore"}, default="zarr"
+        Backend used to write Zarr arrays, only effective if `write_type` is set to
+        `zarr`.
 
     Returns
     -------
@@ -119,7 +131,7 @@ def _create_tiled_write_strategy(
         if `write_type="zarr" is chosen.
     """
     if write_type == "zarr":
-        return ZarrTileWriteStrategy()
+        return ZarrTileWriteStrategy(access=create_zarr_access(zarr_backend))
     elif write_type == "mrc":
         return MrcTileWriteStrategy()
     else:

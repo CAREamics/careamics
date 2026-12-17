@@ -38,6 +38,7 @@ repos:
           - types-PyYAML
           - types-setuptools
           - zarr
+          - yaozarrs
 
   # check docstrings
   - repo: https://github.com/numpy/numpydoc

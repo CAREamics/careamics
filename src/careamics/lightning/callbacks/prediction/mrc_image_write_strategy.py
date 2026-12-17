@@ -11,6 +11,7 @@ from careamics.lightning.prediction import combine_samples
 
 from .file_path_utils import create_write_file_path, remove_even_odd_suffix
 from .image_write_strategy import ImageWriteStrategy
+from .image_write_utils import get_complete_images
 from .mrc_tile_write_strategy import _OUTPUT_HEADER_FIELDS, _set_header_field
 
 
@@ -72,7 +73,7 @@ class MrcImageWriteStrategy(ImageWriteStrategy):
         dirpath : pathlib.Path
             Directory where output files are written.
         """
-        for data_idx in self._get_complete_images():
+        for data_idx in get_complete_images(self.image_cache):
             cached_preds = self.image_cache.pop(data_idx)
             images, sources = combine_samples(cached_preds, restore_shape=True)
             metadata = cached_preds[0].additional_metadata.get("mrc", {})

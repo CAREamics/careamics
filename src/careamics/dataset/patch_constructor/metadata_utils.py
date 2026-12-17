@@ -20,7 +20,7 @@ class ImageMetadata(TypedDict):
     original_data_shape : Sequence[int]
         Original source data shape.
     additional_metadata : dict[str, Any]
-        Format-specific metadata, such as chunking for zarr data.
+        Format-specific metadata.
     """
 
     source: str
@@ -65,5 +65,5 @@ def get_image_metadata(image_stack: ImageStack) -> ImageMetadata:
         "dtype": str(image_stack.data_dtype),
         "data_shape": image_stack.data_shape,
         "original_data_shape": image_stack.original_data_shape,
-        "additional_metadata": additional_metadata,
+        "additional_metadata": dict(image_stack.additional_metadata),
     }

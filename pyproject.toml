@@ -49,11 +49,15 @@ dependencies = [
     # see https://github.com/Lightning-AI/pytorch-lightning/blob/master/requirements/pytorch/base.txt
     'torch>=2.6.0,<2.14.0',
     'torchmetrics >0.7.0, <1.9.0',
-
     # --- Data, image processing and visualization ---
     'pyyaml!=6.0.0,<=6.0.4',
     'scikit-image<=0.26.0',
+    'tensorstore>=0.1.0, <0.2.0',
     'zarr>=3.0.0,<4.0.0',
+    'zarrs>=0.2.3,<0.3.0',
+    'yaozarrs>=0.5.0,<0.6.0',
+    'fsspec>=2025.0', # (the minimum of yaozarrs' own `io` extra, no s3/http support)
+    'pydantic-tensorstore',
     'tifffile<=2026.3.3',
     'mrcfile>=1.5.0,<2.0.0',
     'matplotlib<=3.11.2',
