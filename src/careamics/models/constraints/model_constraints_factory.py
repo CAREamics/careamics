@@ -12,7 +12,8 @@ if TYPE_CHECKING:
 
 
 from .cryocare_unet_constraints import CryoCAREUNetConstraints
-from .lvae_constraints import LVAEConstraints
+from .hdn_constraints import HDNConstraints
+from .microsplit_constraints import MicroSplitConstraints
 from .model_constraints import ModelConstraints
 from .seg_unet_constraints import SegUNetConstraints
 from .unet_constraints import UNetConstraints
@@ -43,9 +44,12 @@ def get_model_constraints(algorithm_config: AlgorithmConfig) -> ModelConstraints
         case SupportedAlgorithm.CARE | SupportedAlgorithm.N2N | SupportedAlgorithm.N2V:
             assert isinstance(algorithm_config.model, UNetConfig)
             return UNetConstraints(algorithm_config.model)
-        case SupportedAlgorithm.MICROSPLIT | SupportedAlgorithm.HDN:
+        case SupportedAlgorithm.HDN:
             assert isinstance(algorithm_config.model, LVAEConfig)
-            return LVAEConstraints(algorithm_config.model)
+            return HDNConstraints(algorithm_config.model)
+        case SupportedAlgorithm.MICROSPLIT:
+            assert isinstance(algorithm_config.model, LVAEConfig)
+            return MicroSplitConstraints(algorithm_config.model)
         case SupportedAlgorithm.CRYOCARE:
             assert isinstance(algorithm_config.model, UNetConfig)
             return CryoCAREUNetConstraints(algorithm_config.model)

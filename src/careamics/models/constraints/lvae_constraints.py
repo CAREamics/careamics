@@ -6,7 +6,9 @@ from careamics.config.architectures import LVAEConfig
 
 
 class LVAEConstraints:
-    """LVAE model constraints on input/output tensors spatial shape and channels.
+    """LVAE model constraints on spatial shape and target channels.
+
+    Input channel validation is algorithm-specific and defined by subclasses.
 
     Parameters
     ----------
@@ -23,18 +25,6 @@ class LVAEConstraints:
             The LVAE model configuration from which to derive constraints.
         """
         self.model_config = model_config
-
-    def validate_input_channels(self, n_channels: int) -> None:
-        """Validate the number of input channels against the model constraints.
-
-        No-op for LVAE, as the current implementation is not compatible with
-        multi-channel.
-
-        Parameters
-        ----------
-        n_channels : int
-            The number of channels in the input tensor to validate.
-        """
 
     def validate_target_channels(self, n_channels: int) -> None:
         """Validate the number of target channels against the model constraints.
@@ -62,9 +52,9 @@ class LVAEConstraints:
         """Whether the given spatial shape is compatible with the model constraints.
 
         Each spatial dimension is downsampled once per hierarchy level (there are
-        ``len(z_dims)`` levels) by its convolutional stride, so it must be divisible by
-        ``stride ** len(z_dims)``. In 3D models the Z (depth) stride is always 1. Shape
-        must be of length 2 (YX) or 3 (ZYX). To validate the channel dimension,
+        `len(z_dims)` levels) by its convolutional stride, so it must be divisible by
+        `stride ** len(z_dims)`. Dimensions with a stride of 1 are unconstrained.
+        Shape must be of length 2 (YX) or 3 (ZYX). To validate the channel dimension,
         use `validate_input_channels` or `validate_target_channels` instead.
 
         Parameters

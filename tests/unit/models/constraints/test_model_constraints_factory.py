@@ -14,7 +14,8 @@ from careamics.config.algorithms import (
 from careamics.config.architectures import LVAEConfig, UNetConfig
 from careamics.models.constraints import (
     CryoCAREUNetConstraints,
-    LVAEConstraints,
+    HDNConstraints,
+    MicroSplitConstraints,
     SegUNetConstraints,
     UNetConstraints,
     get_model_constraints,
@@ -50,13 +51,16 @@ def test_get_model_constraints_cryocare_unet():
     assert isinstance(constraints, CryoCAREUNetConstraints)
 
 
-@pytest.mark.parametrize("algorithm", [HDNAlgorithm, MicroSplitAlgorithm])
-def test_get_model_constraints_lvae(algorithm):
-    """LVAE configs are dispatched to `LVAEConstraints`."""
+@pytest.mark.parametrize(
+    "algorithm, expected_type",
+    [(HDNAlgorithm, HDNConstraints), (MicroSplitAlgorithm, MicroSplitConstraints)],
+)
+def test_get_model_constraints_lvae(algorithm, expected_type):
+    """LVAE configs are dispatched to their algorithm-specific constraints."""
     constraints = get_model_constraints(
         algorithm(model=LVAEConfig(architecture="LVAE"))
     )
-    assert isinstance(constraints, LVAEConstraints)
+    assert isinstance(constraints, expected_type)
 
 
 def test_get_model_constraints_unsupported_raises():
