@@ -6,6 +6,7 @@ from pydantic import Discriminator, Tag, TypeAdapter
 
 from careamics.config.algorithms import (
     CAREAlgorithm,
+    COSDDAlgorithm,
     CryoCAREAlgorithm,
     HDNAlgorithm,
     MicroSplitAlgorithm,
@@ -14,6 +15,7 @@ from careamics.config.algorithms import (
     SegAlgorithm,
 )
 from careamics.config.configuration import Configuration
+from careamics.config.cosdd_configuration import COSDDConfiguration
 from careamics.config.data.cryocare_data_config import CryoCAREDataConfig
 from careamics.config.data.data_config import DataConfig
 from careamics.config.data.microsplit_data_config import MicroSplitDataConfig
@@ -111,6 +113,7 @@ Config = Annotated[
         Annotated[Configuration, Tag(SupportedAlgorithm.CRYOCARE)],
         Annotated[HDNConfiguration, Tag(SupportedAlgorithm.HDN)],
         Annotated[MicroSplitConfiguration, Tag(SupportedAlgorithm.MICROSPLIT)],
+        Annotated[COSDDConfiguration, Tag(SupportedAlgorithm.COSDD)],
     ],
     Discriminator(_config_discriminator),
 ]
@@ -124,6 +127,7 @@ AlgorithmConfig = Annotated[
         Annotated[SegAlgorithm, Tag(SupportedAlgorithm.SEG)],
         Annotated[HDNAlgorithm, Tag(SupportedAlgorithm.HDN)],
         Annotated[MicroSplitAlgorithm, Tag(SupportedAlgorithm.MICROSPLIT)],
+        Annotated[COSDDAlgorithm, Tag(SupportedAlgorithm.COSDD)],
     ],
     Discriminator(_algo_discriminator),
 ]

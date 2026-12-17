@@ -1,6 +1,7 @@
 """CAREamics PyTorch Lightning modules."""
 
 from .care_module import CAREModule
+from .cosdd_module import COSDDModule
 from .cryocare_module import CryoCAREModule
 from .get_module import (
     CAREamicsAlgorithm,
@@ -17,6 +18,7 @@ __all__ = [
     "CAREModule",
     "CAREamicsAlgorithm",
     "CAREamicsModule",
+    "COSDDModule",
     "CryoCAREModule",
     "HDNModule",
     "MicroSplitModule",
