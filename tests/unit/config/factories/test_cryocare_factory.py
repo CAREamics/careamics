@@ -65,3 +65,27 @@ def test_validation_patches_must_be_at_least_twenty(n_val_patches: int) -> None:
     """Reject fewer than twenty validation patches."""
     with pytest.raises(ValueError, match="greater than or equal to 20"):
         _create_config(n_val_patches=n_val_patches)
+
+
+@pytest.mark.parametrize(
+    "data_type, expected", [("array", True), ("tiff", True), ("mrc", False)]
+)
+def test_in_memory_default(data_type: str, expected: bool) -> None:
+    """Default `in_memory` depends on the data type."""
+    config = _create_config(data_type=data_type)
+
+    assert config.data_config.in_memory == expected
+
+
+def test_mrc_cannot_be_in_memory() -> None:
+    """Reject in-memory loading for MRC data."""
+    with pytest.raises(ValueError, match="`in_memory` not supported"):
+        create_advanced_cryocare_config(
+            experiment_name="test",
+            data_type="mrc",
+            axes="ZYX",
+            patch_size=(32, 32, 32),
+            batch_size=8,
+            tilt_axis="Y",
+            in_memory=True,
+        )
