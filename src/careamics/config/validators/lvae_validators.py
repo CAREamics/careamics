@@ -30,8 +30,8 @@ def model_without_multiscale(model: LVAEConfig) -> LVAEConfig:
     """
     if model.multiscale_count > 1:
         raise ValueError(
-            "Selected algorithm does not support multiscale, also refered to as "
-            "lateral context."
+            f"Selected algorithm does not support `multiscale_count` (lateral context) "
+            f"greater than 1 (got {model.multiscale_count})."
         )
     return model
 
