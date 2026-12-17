@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import torch
@@ -16,7 +17,7 @@ from .gaussian_mixture import GaussianMixtureNoiseModel
 
 
 class MultiChannelNoiseModel(nn.Module):
-    """Noise model that wraps one noise model per output channel.
+    """Noise model with one Gaussian mixture noise model per channel.
 
     To handle noise models and the relative likelihood computation for multiple
     output channels (e.g., muSplit, denoiseSplit).
@@ -28,30 +29,31 @@ class MultiChannelNoiseModel(nn.Module):
 
     Parameters
     ----------
-    nmodels : list[GaussianMixtureNoiseModel]
-        List of noise models, one for each output channel.
+    noise_models : list[GaussianMixtureNoiseModel]
+        Noise models, one for each channel, in channel order.
     """
 
-    def __init__(self, nmodels: list[GaussianMixtureNoiseModel]):
+    noise_models: Sequence[GaussianMixtureNoiseModel]
+
+    def __init__(self, noise_models: list[GaussianMixtureNoiseModel]) -> None:
         """Constructor.
 
         Parameters
         ----------
-        nmodels : list[GaussianMixtureNoiseModel]
-            List of noise models, one for each output channel.
+        noise_models : list[GaussianMixtureNoiseModel]
+            Noise models, one for each channel, in channel order.
+
+        Raises
+        ------
+        ValueError
+            If `noise_models` is empty.
         """
         super().__init__()
-
-        for i, nmodel in enumerate(nmodels):  # TODO refactor this !!!
-            if nmodel is not None:
-                self.add_module(
-                    f"nmodel_{i}", nmodel
-                )  # TODO: wouldn't be easier to use a list?
-
-        self._nm_count = 0
-        for nmodel in nmodels:
-            if nmodel is not None:
-                self._nm_count += 1
+        if len(noise_models) == 0:
+            raise ValueError("At least one noise model must be provided.")
+        self.noise_models = cast(
+            "Sequence[GaussianMixtureNoiseModel]", nn.ModuleList(noise_models)
+        )
 
     def __len__(self) -> int:
         """Return the number of per-channel noise models.
@@ -61,7 +63,7 @@ class MultiChannelNoiseModel(nn.Module):
         int
             The number of channels the noise model covers.
         """
-        return self._nm_count
+        return len(self.noise_models)
 
     @classmethod
     def from_npz(cls, paths: Sequence[str | Path]) -> MultiChannelNoiseModel:
@@ -86,13 +88,17 @@ class MultiChannelNoiseModel(nn.Module):
         Raises
         ------
         ValueError
-            If ``paths`` is empty.
+            If ``paths`` is empty, or if a file stores a ``channel_index`` that
+            differs from its position in ``paths``.
         """
         if len(paths) == 0:
             raise ValueError("No noise model paths provided.")
         configs = [GaussianMixtureNMConfig.from_npz(Path(p)) for p in paths]
-        # MultiChannelNMConfig validates channel-index ordering / count consistency
-        return cls.from_config(MultiChannelNMConfig(noise_models=configs))
+        return cls.from_config(
+            MultiChannelNMConfig(
+                noise_models=configs, channel_indices=list(range(len(configs)))
+            )
+        )
 
     @classmethod
     def from_config(cls, config: MultiChannelNMConfig) -> MultiChannelNoiseModel:
@@ -107,20 +113,8 @@ class MultiChannelNoiseModel(nn.Module):
         -------
         MultiChannelNoiseModel
             The assembled multi-channel noise model.
-
-        Raises
-        ------
-        NotImplementedError
-            If a configured noise model type is not supported.
         """
-        noise_models = []
-        for nm_config in config.noise_models:
-            if nm_config.model_type != "GaussianMixtureNoiseModel":
-                raise NotImplementedError(
-                    f"Model {nm_config.model_type} is not implemented"
-                )
-            noise_models.append(GaussianMixtureNoiseModel(nm_config))
-        return cls(noise_models)
+        return cls([GaussianMixtureNoiseModel(c) for c in config.noise_models])
 
     def to_config(self) -> MultiChannelNMConfig:
         """Serialize the (raw-space) noise model into a ``MultiChannelNMConfig``.
@@ -131,8 +125,7 @@ class MultiChannelNoiseModel(nn.Module):
             Configuration holding the per-channel trained weights.
         """
         configs = []
-        for ch_idx in range(self._nm_count):
-            nm = getattr(self, f"nmodel_{ch_idx}")
+        for ch_idx, nm in enumerate(self.noise_models):
             configs.append(
                 GaussianMixtureNMConfig(
                     weight=nm.weight.detach().cpu().numpy(),
@@ -145,7 +138,7 @@ class MultiChannelNoiseModel(nn.Module):
                 )
             )
         return MultiChannelNMConfig(
-            noise_models=configs, channel_indices=list(range(self._nm_count))
+            noise_models=configs, channel_indices=list(range(len(self)))
         )
 
     def likelihood(self, obs: torch.Tensor, signal: torch.Tensor) -> torch.Tensor:
@@ -168,26 +161,25 @@ class MultiChannelNoiseModel(nn.Module):
         torch.Tensor
             Concatenation of the per-channel likelihoods, with the same shape
             as the inputs.
-        """
-        # Case 1: obs and signal have a single channel (e.g., denoising)
-        if obs.shape[1] == 1:
-            assert signal.shape[1] == 1
-            return self.nmodel_0.likelihood(obs, signal)
 
-        # Case 2: obs and signal have multiple channels (e.g., denoiSplit)
-        assert obs.shape[1] == self._nm_count, (
-            "The number of channels in `obs` must match the number of noise models."
-            f" Got instead: obs={obs.shape[1]},  nm={self._nm_count}"
-        )
-        ll_list = []
-        for ch_idx in range(obs.shape[1]):
-            nmodel = getattr(self, f"nmodel_{ch_idx}")
-            ll_list.append(
-                nmodel.likelihood(
-                    obs[:, ch_idx : ch_idx + 1], signal[:, ch_idx : ch_idx + 1]
-                )  # slicing to keep the channel dimension
+        Raises
+        ------
+        ValueError
+            If the number of channels of `obs` or `signal` does not match the
+            number of noise models.
+        """
+        if obs.shape[1] != len(self) or signal.shape[1] != len(self):
+            raise ValueError(
+                f"`obs` ({obs.shape[1]}) and `signal` ({signal.shape[1]}) must have "
+                f"one channel per noise model ({len(self)})."
             )
-        return torch.cat(ll_list, dim=1)
+        return torch.cat(
+            [
+                nm.likelihood(obs[:, i : i + 1], signal[:, i : i + 1])
+                for i, nm in enumerate(self.noise_models)
+            ],
+            dim=1,
+        )
 
     def sample_observation(self, signal: NDArray) -> NDArray:
         """Sample noisy observations from the learned noise models.
@@ -218,19 +210,18 @@ class MultiChannelNoiseModel(nn.Module):
             )
 
         n_channels = signal.shape[1]
-        if n_channels != self._nm_count:
+        if n_channels != len(self):
             raise ValueError(
                 f"Number of channels ({n_channels}) must match number of "
-                f"noise models ({self._nm_count})"
+                f"noise models ({len(self)})"
             )
-
-        samples_list = []
-        for ch_idx in range(n_channels):
-            nmodel = getattr(self, f"nmodel_{ch_idx}")
-            channel_sample = nmodel.sample_observation_from_signal(signal[:, ch_idx])
-            samples_list.append(channel_sample)
-
-        return np.stack(samples_list, axis=1)
+        return np.stack(
+            [
+                nm.sample_observation_from_signal(signal[:, i])
+                for i, nm in enumerate(self.noise_models)
+            ],
+            axis=1,
+        )
 
     @property
     def is_normalized(self) -> bool:
@@ -241,10 +232,7 @@ class MultiChannelNoiseModel(nn.Module):
         bool
             True if every child model operates in normalized data space.
         """
-        return all(
-            getattr(self, f"nmodel_{ch_idx}").is_normalized
-            for ch_idx in range(self._nm_count)
-        )
+        return all(nm.is_normalized for nm in self.noise_models)
 
     def get_normalized_copy(
         self, data_means: Sequence[float], data_stds: Sequence[float]
@@ -277,20 +265,17 @@ class MultiChannelNoiseModel(nn.Module):
         means = list(data_means)
         stds = list(data_stds)
         if len(means) == 1:
-            means = means * self._nm_count
+            means = means * len(self)
         if len(stds) == 1:
-            stds = stds * self._nm_count
-        if len(means) != self._nm_count or len(stds) != self._nm_count:
+            stds = stds * len(self)
+        if len(means) != len(self) or len(stds) != len(self):
             raise ValueError(
                 f"Number of data means ({len(means)}) and stds ({len(stds)}) "
-                f"must be 1 or match the number of noise models "
-                f"({self._nm_count})."
+                f"must be 1 or match the number of noise models ({len(self)})."
             )
         return MultiChannelNoiseModel(
             [
-                getattr(self, f"nmodel_{ch_idx}").get_normalized_copy(
-                    means[ch_idx], stds[ch_idx]
-                )
-                for ch_idx in range(self._nm_count)
+                nm.get_normalized_copy(mean, std)
+                for nm, mean, std in zip(self.noise_models, means, stds, strict=True)
             ]
         )

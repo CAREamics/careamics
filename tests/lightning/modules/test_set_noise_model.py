@@ -108,16 +108,26 @@ def test_set_noise_model_channel_mismatch_raises():
 def test_set_noise_model_accepts_npz_paths(tmp_path: Path):
     """Per-channel `.npz` paths are loaded and the weights survive the round trip."""
     nm = _multichannel_nm(2)
-    nm.nmodel_0.save(str(tmp_path), "ch0.npz", channel_index=0)
-    nm.nmodel_1.save(str(tmp_path), "ch1.npz", channel_index=1)
+    nm.noise_models[0].save(str(tmp_path), "ch0.npz", channel_index=0)
+    nm.noise_models[1].save(str(tmp_path), "ch1.npz", channel_index=1)
 
     module = _microsplit_module(output_channels=2)
     module.set_noise_model([tmp_path / "ch0.npz", tmp_path / "ch1.npz"])
 
     loaded = module._raw_noise_model
     assert len(loaded) == 2
-    torch.testing.assert_close(loaded.nmodel_0.weight, nm.nmodel_0.weight)
-    torch.testing.assert_close(loaded.nmodel_1.weight, nm.nmodel_1.weight)
+    torch.testing.assert_close(loaded.noise_models[0].weight, nm.noise_models[0].weight)
+    torch.testing.assert_close(loaded.noise_models[1].weight, nm.noise_models[1].weight)
+
+
+def test_set_noise_model_rejects_npz_paths_in_wrong_channel_order(tmp_path: Path):
+    nm = _multichannel_nm(2)
+    nm.noise_models[0].save(str(tmp_path), "ch0.npz", channel_index=0)
+    nm.noise_models[1].save(str(tmp_path), "ch1.npz", channel_index=1)
+
+    module = _microsplit_module(output_channels=2)
+    with pytest.raises(ValueError, match="Channel order mismatch"):
+        module.set_noise_model([tmp_path / "ch1.npz", tmp_path / "ch0.npz"])
 
 
 def test_microsplit_set_noise_model_warns_when_unused():
@@ -142,8 +152,12 @@ def test_to_config_roundtrip_reproduces_weights():
     rebuilt = MultiChannelNoiseModel.from_config(nm.to_config())
 
     assert rebuilt is not None
-    torch.testing.assert_close(rebuilt.nmodel_0.weight, nm.nmodel_0.weight)
-    torch.testing.assert_close(rebuilt.nmodel_1.weight, nm.nmodel_1.weight)
+    torch.testing.assert_close(
+        rebuilt.noise_models[0].weight, nm.noise_models[0].weight
+    )
+    torch.testing.assert_close(
+        rebuilt.noise_models[1].weight, nm.noise_models[1].weight
+    )
 
 
 def test_microsplit_checkpoint_roundtrip_with_noise_model(tmp_path: Path):

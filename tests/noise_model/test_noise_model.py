@@ -28,10 +28,10 @@ def test_instantiate_noise_model(tmp_path: Path, create_dummy_noise_model) -> No
     noise_model_config = MultiChannelNMConfig(noise_models=[gmm])
     noise_model = MultiChannelNoiseModel.from_config(noise_model_config)
     assert noise_model is not None
-    assert noise_model.nmodel_0.weight.shape == (9, 3)
-    assert noise_model.nmodel_0.min_signal == 0
-    assert noise_model.nmodel_0.max_signal == 2**16 - 1
-    assert noise_model.nmodel_0.min_sigma == 0.125
+    assert noise_model.noise_models[0].weight.shape == (9, 3)
+    assert noise_model.noise_models[0].min_signal == 0
+    assert noise_model.noise_models[0].max_signal == 2**16 - 1
+    assert noise_model.noise_models[0].min_sigma == 0.125
 
 
 @pytest.mark.skip(reason="Needs to be updated")
@@ -50,21 +50,21 @@ def test_instantiate_multiple_noise_models(
     noise_model_config = MultiChannelNMConfig(noise_models=[gmm, gmm, gmm])
     noise_model = MultiChannelNoiseModel.from_config(noise_model_config)
     assert noise_model is not None
-    assert noise_model.nmodel_0 is not None
-    assert noise_model.nmodel_1 is not None
-    assert noise_model.nmodel_2 is not None
-    assert noise_model.nmodel_0.weight.shape == (9, 3)
-    assert noise_model.nmodel_0.min_signal == 0
-    assert noise_model.nmodel_0.max_signal == 2**16 - 1
-    assert noise_model.nmodel_0.min_sigma == 0.125
-    assert noise_model.nmodel_1.weight.shape == (9, 3)
-    assert noise_model.nmodel_1.min_signal == 0
-    assert noise_model.nmodel_1.max_signal == 2**16 - 1
-    assert noise_model.nmodel_1.min_sigma == 0.125
-    assert noise_model.nmodel_2.weight.shape == (9, 3)
-    assert noise_model.nmodel_2.min_signal == 0
-    assert noise_model.nmodel_2.max_signal == 2**16 - 1
-    assert noise_model.nmodel_2.min_sigma == 0.125
+    assert noise_model.noise_models[0] is not None
+    assert noise_model.noise_models[1] is not None
+    assert noise_model.noise_models[2] is not None
+    assert noise_model.noise_models[0].weight.shape == (9, 3)
+    assert noise_model.noise_models[0].min_signal == 0
+    assert noise_model.noise_models[0].max_signal == 2**16 - 1
+    assert noise_model.noise_models[0].min_sigma == 0.125
+    assert noise_model.noise_models[1].weight.shape == (9, 3)
+    assert noise_model.noise_models[1].min_signal == 0
+    assert noise_model.noise_models[1].max_signal == 2**16 - 1
+    assert noise_model.noise_models[1].min_sigma == 0.125
+    assert noise_model.noise_models[2].weight.shape == (9, 3)
+    assert noise_model.noise_models[2].min_signal == 0
+    assert noise_model.noise_models[2].max_signal == 2**16 - 1
+    assert noise_model.noise_models[2].min_sigma == 0.125
 
 
 @pytest.mark.parametrize("img_size", [64, 128])
@@ -120,17 +120,17 @@ def test_multi_channel_noise_model_likelihood(
     nm = MultiChannelNoiseModel.from_config(noise_model_config)
     assert nm is not None
     assert isinstance(nm, MultiChannelNoiseModel)
-    assert nm._nm_count == target_ch
+    assert len(nm) == target_ch
     assert all(
-        isinstance(getattr(nm, f"nmodel_{i}"), GaussianMixtureNoiseModel)
-        for i in range(nm._nm_count)
+        isinstance(nm.noise_models[i], GaussianMixtureNoiseModel)
+        for i in range(len(nm))
     )
     assert all(
         np.allclose(
-            getattr(nm, f"nmodel_{i}").weight,
+            nm.noise_models[i].weight,
             create_dummy_noise_model["trained_weight"] + rand_epss[i],
         )
-        for i in range(nm._nm_count)
+        for i in range(len(nm))
     )
     inp_shape = (1, target_ch, img_size, img_size)
     signal = torch.ones(inp_shape)

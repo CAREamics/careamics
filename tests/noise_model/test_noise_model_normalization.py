@@ -160,10 +160,10 @@ def test_multichannel_normalized_copy_per_channel_stats():
     multi_norm = multi.get_normalized_copy([100.0, 5000.0], [10.0, 250.0])
 
     assert multi_norm.is_normalized
-    assert multi_norm.nmodel_0.normalization_mean == 100.0
-    assert multi_norm.nmodel_0.normalization_std == 10.0
-    assert multi_norm.nmodel_1.normalization_mean == 5000.0
-    assert multi_norm.nmodel_1.normalization_std == 250.0
+    assert multi_norm.noise_models[0].normalization_mean == 100.0
+    assert multi_norm.noise_models[0].normalization_std == 10.0
+    assert multi_norm.noise_models[1].normalization_mean == 5000.0
+    assert multi_norm.noise_models[1].normalization_std == 250.0
     # original untouched
     assert not multi.is_normalized
 
@@ -173,8 +173,8 @@ def test_multichannel_normalized_copy_broadcast_and_mismatch():
     multi = MultiChannelNoiseModel([_make_gmm(seed=1), _make_gmm(seed=2)])
 
     multi_norm = multi.get_normalized_copy([100.0], [10.0])
-    assert multi_norm.nmodel_0.normalization_mean == 100.0
-    assert multi_norm.nmodel_1.normalization_mean == 100.0
+    assert multi_norm.noise_models[0].normalization_mean == 100.0
+    assert multi_norm.noise_models[1].normalization_mean == 100.0
 
     with pytest.raises(ValueError, match="match the number of noise models"):
         multi.get_normalized_copy([1.0, 2.0, 3.0], [1.0, 2.0, 3.0])
@@ -221,11 +221,11 @@ def test_microsplit_on_fit_start_normalizes_per_channel(tmp_path):
     assert module.noise_model is not None
     assert module.noise_model.is_normalized
     for channel_idx in range(2):
-        channel_nm = getattr(module.noise_model, f"nmodel_{channel_idx}")
+        channel_nm = module.noise_model.noise_models[channel_idx]
         assert channel_nm.normalization_mean == target_means[channel_idx]
         assert channel_nm.normalization_std == target_stds[channel_idx]
 
     # idempotent on repeated calls (e.g. resume): rebuilt from the raw config
     module.on_fit_start()
     assert module.noise_model.is_normalized
-    assert module.noise_model.nmodel_1.normalization_mean == target_means[1]
+    assert module.noise_model.noise_models[1].normalization_mean == target_means[1]
