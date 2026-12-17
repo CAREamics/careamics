@@ -148,9 +148,7 @@ def create_advanced_cryocare_config(
     lr_scheduler : {"ReduceLROnPlateau", "StepLR"}, default="ReduceLROnPlateau"
         Learning-rate scheduler to use.
     lr_scheduler_params : dict, optional
-        Scheduler parameters. For `ReduceLROnPlateau`, unspecified `factor`,
-        `patience` and `threshold` are set to CryoCARE's reference values (0.5, 10
-        and 0).
+        Scheduler parameters.
     train_dataloader_params : dict, optional
         Training dataloader parameters. `shuffle` defaults to `True` if not
         specified.

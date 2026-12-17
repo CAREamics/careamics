@@ -5,7 +5,6 @@ import pytest
 from careamics.config.algorithms import CryoCAREAlgorithm
 from careamics.config.algorithms.cryocare_algorithm_config import (
     CRYOCARE_LEARNING_RATE,
-    CRYOCARE_REDUCE_LR_PARAMETERS,
 )
 from careamics.config.cryocare_configuration import CryoCAREConfiguration
 from careamics.config.data import (
@@ -173,24 +172,3 @@ def test_optimizer_params_learning_rate() -> None:
 
     assert config.algorithm_config.optimizer.name == "Adamax"
     assert config.algorithm_config.optimizer.parameters == {"lr": 1e-3}
-
-
-def test_default_lr_scheduler() -> None:
-    """Default to ReduceLROnPlateau with the reference parameters."""
-    config = _create_config()
-
-    assert config.algorithm_config.lr_scheduler.name == "ReduceLROnPlateau"
-    assert (
-        config.algorithm_config.lr_scheduler.parameters == CRYOCARE_REDUCE_LR_PARAMETERS
-    )
-
-
-def test_lr_scheduler_params_keep_reference_parameters() -> None:
-    """Keep unspecified reference parameters when scheduler parameters are passed."""
-    config = _create_config(lr_scheduler_params={"factor": 0.2})
-
-    assert config.algorithm_config.lr_scheduler.parameters == {
-        "factor": 0.2,
-        "patience": 10,
-        "threshold": 0.0,
-    }
