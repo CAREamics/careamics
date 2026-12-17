@@ -132,7 +132,10 @@ def create_advanced_cryocare_config(
         'tiff' and 'custom', and `False` for 'zarr', 'czi' and 'mrc' data types. Must
         be `True` for 'array'.
     normalization : NormalizationStr or NormalizationConfig, default="mean_std"
-        Normalization strategy to use, or a normalization configuration.
+        Normalization strategy to use, or a normalization configuration. When a
+        strategy name is given, targets are normalized with the input statistics
+        (`target_mode="same_as_input"`). A warning is raised if a normalization
+        configuration with a different `target_mode` is passed.
     num_workers : int, default=-1
         Number of dataloader workers. `-1` uses the platform default.
     trainer_params : dict, optional
@@ -165,11 +168,13 @@ def create_advanced_cryocare_config(
     CryoCAREConfiguration
         Configuration for training CryoCARE.
     """
-    norm_config = (
-        instantiate_norm_config({"name": normalization})
-        if isinstance(normalization, str)
-        else normalization
-    )
+    if isinstance(normalization, str):
+        norm_dict: dict[str, Any] = {"name": normalization}
+        if normalization != "none":
+            norm_dict["target_mode"] = "same_as_input"
+        norm_config = instantiate_norm_config(norm_dict)
+    else:
+        norm_config = normalization
 
     data_kwargs: dict[str, Any] = {}
     if num_workers != -1:

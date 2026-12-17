@@ -4,7 +4,13 @@ import pytest
 
 from careamics.config.algorithms import CryoCAREAlgorithm
 from careamics.config.cryocare_configuration import CryoCAREConfiguration
-from careamics.config.data import CryoCAREDataConfig, MinMaxConfig, QuantileConfig
+from careamics.config.data import (
+    CryoCAREDataConfig,
+    MeanStdConfig,
+    MinMaxConfig,
+    NoNormConfig,
+    QuantileConfig,
+)
 from careamics.config.factories import (
     create_advanced_cryocare_config,
 )
@@ -83,19 +89,42 @@ def test_mrc_cannot_be_in_memory() -> None:
         )
 
 
-def test_normalization_from_name() -> None:
-    """Instantiate the normalization configuration from its name."""
-    config = _create_config(normalization="min_max")
+def test_default_normalization() -> None:
+    """Default to mean-std normalization with targets using input statistics."""
+    config = _create_config()
 
-    assert isinstance(config.data_config.normalization, MinMaxConfig)
+    assert isinstance(config.data_config.normalization, MeanStdConfig)
+    assert config.data_config.normalization.target_mode == "same_as_input"
 
 
-def test_normalization_from_config() -> None:
-    """Pass a normalization configuration to the data configuration."""
-    norm = QuantileConfig(lower_quantiles=[0.05], upper_quantiles=[0.95])
-    config = _create_config(normalization=norm)
+@pytest.mark.parametrize(
+    "name, norm_class",
+    [
+        ("mean_std", MeanStdConfig),
+        ("min_max", MinMaxConfig),
+        ("quantile", QuantileConfig),
+    ],
+)
+def test_normalization_from_name(name: str, norm_class: type) -> None:
+    """Normalize targets with input statistics when a strategy name is given."""
+    config = _create_config(normalization=name)
 
-    assert config.data_config.normalization == norm
+    assert isinstance(config.data_config.normalization, norm_class)
+    assert config.data_config.normalization.target_mode == "same_as_input"
+
+
+def test_no_normalization_from_name() -> None:
+    """Disable normalization when "none" is given."""
+    config = _create_config(normalization="none")
+
+    assert isinstance(config.data_config.normalization, NoNormConfig)
+
+
+@pytest.mark.parametrize("target_mode", ["independent", "none"])
+def test_warn_target_mode_not_same_as_input(target_mode: str) -> None:
+    """Warn when targets are not normalized with the input statistics."""
+    with pytest.warns(UserWarning, match="same_as_input"):
+        _create_config(normalization=MeanStdConfig(target_mode=target_mode))
 
 
 def test_train_dataloader_shuffle_default() -> None:
