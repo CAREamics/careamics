@@ -547,9 +547,12 @@ def test_config_from_paths_empty_paths_raises() -> None:
         NoiseModelTrainer.config_from_paths([])
 
 
-def test_channel_indices_stored_after_training() -> None:
+@pytest.mark.parametrize(
+    "load_paths", [NoiseModelTrainer.load, NoiseModelTrainer.config_from_paths]
+)
+def test_load_rejects_paths_in_wrong_channel_order(tmp_path: Path, load_paths) -> None:
     gen = np.random.default_rng(4)
-    signal = gen.uniform(0, 255, (4, 3, 16, 16)).astype(np.float32)
+    signal = gen.uniform(0, 255, (4, 2, 16, 16)).astype(np.float32)
     observation = signal + gen.normal(0, 10, signal.shape).astype(np.float32)
 
     trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=2)
@@ -559,8 +562,10 @@ def test_channel_indices_stored_after_training() -> None:
         axes="SCYX",
         n_epochs=5,
     )
+    saved_paths = trainer.save(tmp_path)
 
-    assert trainer.channel_indices == [0, 1, 2]
+    with pytest.raises(ValueError, match="Channel order mismatch"):
+        load_paths(saved_paths[::-1])
 
 
 def test_save_embeds_channel_index_metadata(tmp_path: Path) -> None:

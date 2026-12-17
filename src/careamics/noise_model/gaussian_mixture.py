@@ -554,3 +554,26 @@ class GaussianMixtureNoiseModel(nn.Module):
             save_kwargs["channel_index"] = np.array(channel_index)
         np.savez(os.path.join(path, name), **save_kwargs)
         logger.info(f"Noise model parameters ({name}) saved at location: {path}")
+
+    def to_config(self, channel_index: int | None = None) -> GaussianMixtureNMConfig:
+        """Serialize the noise model into a `GaussianMixtureNMConfig`.
+
+        Parameters
+        ----------
+        channel_index : int | None, optional
+            The data channel index this model was trained on.
+
+        Returns
+        -------
+        GaussianMixtureNMConfig
+            Configuration holding the trained weights and signal range.
+        """
+        return GaussianMixtureNMConfig(
+            weight=self.weight.detach().cpu().numpy(),
+            min_signal=float(self.min_signal.item()),
+            max_signal=float(self.max_signal.item()),
+            min_sigma=float(self.min_sigma.item()),
+            n_gaussian=self.n_gaussian,
+            n_coeff=self.n_coeff,
+            channel_index=channel_index,
+        )

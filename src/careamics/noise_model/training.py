@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
+import torch
 from numpy.typing import NDArray
 
 from careamics.config.noise_model import GaussianMixtureNMConfig
@@ -67,6 +68,65 @@ def create_histogram(
     return histogram
 
 
+def _check_training(
+    channel_idx: int, noise_model: GaussianMixtureNoiseModel, losses: list[float]
+) -> dict:
+    """Report non-finite weights and the loss trend, and warn on failures.
+
+    Parameters
+    ----------
+    channel_idx : int
+        Channel index used in the warning messages.
+    noise_model : GaussianMixtureNoiseModel
+        Trained noise model.
+    losses : list[float]
+        Training losses of `noise_model`.
+
+    Returns
+    -------
+    dict
+        Dictionary with keys ``channel_index``, ``final_loss``, ``loss_trend``,
+        ``has_nan_weights`` and ``has_inf_weights``.
+    """
+    weight = noise_model.weight.detach()
+    has_nan = bool(weight.isnan().any().item())
+    has_inf = bool(weight.isinf().any().item())
+
+    loss_trend = "unknown"
+    if len(losses) >= 20:
+        early = float(np.mean(losses[:10]))
+        late = float(np.mean(losses[-10:]))
+        if late < early * 0.9:
+            loss_trend = "decreasing"
+        elif late > early * 1.1:
+            loss_trend = "increasing"
+        else:
+            loss_trend = "flat"
+
+    if has_nan or has_inf:
+        warnings.warn(
+            f"Channel {channel_idx}: NaN or Inf detected in noise model "
+            "weights. The model did not converge properly.",
+            UserWarning,
+            stacklevel=3,
+        )
+    if loss_trend == "increasing":
+        warnings.warn(
+            f"Channel {channel_idx}: Training loss is increasing. "
+            "Consider reducing the learning rate.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+    return {
+        "channel_index": channel_idx,
+        "final_loss": losses[-1] if losses else float("nan"),
+        "loss_trend": loss_trend,
+        "has_nan_weights": has_nan,
+        "has_inf_weights": has_inf,
+    }
+
+
 class NoiseModelTrainer:
     """Train Gaussian Mixture noise models from signal-observation pairs.
 
@@ -84,8 +144,7 @@ class NoiseModelTrainer:
         Minimum standard deviation for GMM components.
     global_signal_range : bool, default=False
         When True, ``min_signal`` and ``max_signal`` used to initialise each
-        per-channel GMM are computed as the global extrema over *all* channels
-        (matching the behaviour of the original MicroSplit training loop).
+        per-channel GMM are computed as the global extrema over *all* channels.
         When False (default) per-channel extrema are used.
 
     Attributes
@@ -94,9 +153,6 @@ class NoiseModelTrainer:
         Trained noise models, one per channel. None before training.
     histograms : list[NDArray] | None
         2D histograms of signal vs observation for each channel.
-    channel_indices : list[int] | None
-        Ordered channel indices. ``channel_indices[i]`` is the data channel
-        that ``noise_models[i]`` was trained on.  Set after training.
     train_losses : list[list[float]] | None
         Per-channel training loss curves.  Set after training.
 
@@ -144,7 +200,6 @@ class NoiseModelTrainer:
 
         self.noise_models: list[GaussianMixtureNoiseModel] | None = None
         self.histograms: list[NDArray] | None = None
-        self.channel_indices: list[int] | None = None
         self.train_losses: list[list[float]] | None = None
 
     def train_from_pairs(
@@ -210,7 +265,6 @@ class NoiseModelTrainer:
 
         self.noise_models = []
         self.histograms = []
-        self.channel_indices = []
         self.train_losses = []
 
         for channel_idx in range(n_channels):
@@ -241,10 +295,9 @@ class NoiseModelTrainer:
 
             self.noise_models.append(noise_model)
             self.histograms.append(histogram)
-            self.channel_indices.append(channel_idx)
             self.train_losses.append(losses)
+            _check_training(channel_idx, noise_model, losses)
 
-        self._run_diagnostics_after_training()
         return self.noise_models
 
     def save(self, path: Path | str, prefix: str = "noise_model") -> list[Path]:
@@ -279,33 +332,32 @@ class NoiseModelTrainer:
         saved_paths = []
         for idx, nm in enumerate(self.noise_models):
             filename = f"{prefix}_ch{idx}.npz"
-            channel_index = (
-                self.channel_indices[idx] if self.channel_indices is not None else None
-            )
-            nm.save(str(path), filename, channel_index=channel_index)
+            nm.save(str(path), filename, channel_index=idx)
             saved_paths.append(path / filename)
 
         return saved_paths
 
     @classmethod
-    def load(cls, paths: list[Path | str]) -> list[GaussianMixtureNoiseModel]:
+    def load(cls, paths: Sequence[Path | str]) -> list[GaussianMixtureNoiseModel]:
         """Load noise models from disk.
 
         Parameters
         ----------
-        paths : list[Path | str]
+        paths : Sequence[Path | str]
             Paths to noise model ``.npz`` files.
 
         Returns
         -------
         list[GaussianMixtureNoiseModel]
             Loaded noise models.
+
+        Raises
+        ------
+        ValueError
+            If ``paths`` is empty, or if a file stores a ``channel_index`` that
+            differs from its position in ``paths``.
         """
-        noise_models = []
-        for path in paths:
-            config = GaussianMixtureNMConfig.from_npz(path)
-            noise_models.append(GaussianMixtureNoiseModel(config))
-        return noise_models
+        return list(MultiChannelNoiseModel.from_npz(paths).noise_models)
 
     @classmethod
     def config_from_paths(
@@ -327,31 +379,13 @@ class NoiseModelTrainer:
         Raises
         ------
         ValueError
-            If ``paths`` is empty.
+            If ``paths`` is empty, or if a file stores a ``channel_index`` that
+            differs from its position in ``paths``.
         """
-        if len(paths) == 0:
-            raise ValueError("No noise model paths provided.")
-
-        gmm_configs = [GaussianMixtureNMConfig.from_npz(path) for path in paths]
-
-        channel_indices: list[int] | None = None
-        raw_channel_indices = [cfg.channel_index for cfg in gmm_configs]
-        if all(idx is not None for idx in raw_channel_indices):
-            channel_indices = [
-                int(idx) for idx in raw_channel_indices if idx is not None
-            ]
-
-        return MultiChannelNMConfig(
-            noise_models=gmm_configs,
-            channel_indices=channel_indices,
-        )
+        return MultiChannelNoiseModel.from_npz(paths).to_config()
 
     def get_config(self) -> MultiChannelNMConfig:
         """Build a ``MultiChannelNMConfig`` from the trained models.
-
-        Extracts weights and signal bounds directly from the in-memory
-        ``GaussianMixtureNoiseModel`` objects without requiring a save/load
-        round-trip (closes issue #850).
 
         Returns
         -------
@@ -364,32 +398,7 @@ class NoiseModelTrainer:
         ValueError
             If no noise models have been trained yet.
         """
-        if self.noise_models is None:
-            raise ValueError(
-                "No noise models available. Call train_from_pairs() first."
-            )
-
-        gmm_configs = []
-        for idx, nm in enumerate(self.noise_models):
-            channel_idx = (
-                self.channel_indices[idx] if self.channel_indices is not None else idx
-            )
-            config = GaussianMixtureNMConfig(
-                weight=nm.weight.detach().cpu().numpy(),
-                min_signal=float(nm.min_signal.item()),
-                max_signal=float(nm.max_signal.item()),
-                min_sigma=float(nm.min_sigma.item()),
-                n_gaussian=nm.n_gaussian,
-                n_coeff=nm.n_coeff,
-                channel_index=channel_idx,
-            )
-            gmm_configs.append(config)
-
-        channel_indices = self.channel_indices or list(range(len(self.noise_models)))
-        return MultiChannelNMConfig(
-            noise_models=gmm_configs,
-            channel_indices=channel_indices,
-        )
+        return self.get_multichannel_model().to_config()
 
     def get_multichannel_model(self) -> MultiChannelNoiseModel:
         """Get a ``MultiChannelNoiseModel`` wrapping the trained models.
@@ -419,9 +428,9 @@ class NoiseModelTrainer:
     ) -> list[dict]:
         """Report per-channel diagnostics for the trained noise models.
 
-        This method is called automatically (without Wasserstein) after every
-        ``train_from_pairs`` call and issues ``UserWarning`` for suspicious
-        conditions.  Call manually to obtain the full diagnostic dictionary.
+        Issues a ``UserWarning`` for each suspicious condition.
+        ``train_from_pairs`` already warns about non-finite weights and an
+        increasing loss.
 
         Parameters
         ----------
@@ -446,8 +455,7 @@ class NoiseModelTrainer:
             ``signal_range_coverage``, and optionally
             ``wasserstein_distance``.
         """
-        import torch
-        from scipy.stats import wasserstein_distance as _wd
+        from scipy.stats import wasserstein_distance
 
         if self.noise_models is None:
             raise ValueError(
@@ -456,82 +464,40 @@ class NoiseModelTrainer:
 
         signal = reshape_array(signal, axes)
         observation = reshape_array(observation, axes)
+        losses_per_channel = self.train_losses or [[] for _ in self.noise_models]
 
         results = []
-        for idx, nm in enumerate(self.noise_models):
-            channel_idx = (
-                self.channel_indices[idx] if self.channel_indices is not None else idx
-            )
+        for channel_idx, (nm, losses) in enumerate(
+            zip(self.noise_models, losses_per_channel, strict=True)
+        ):
             ch_signal = signal[:, channel_idx]
             ch_obs = observation[:, channel_idx]
 
-            weight_arr = nm.weight.detach().cpu()
-            has_nan = bool(weight_arr.isnan().any().item())
-            has_inf = bool(weight_arr.isinf().any().item())
+            diag = _check_training(channel_idx, nm, losses)
 
-            sig_tensor = torch.from_numpy(ch_signal.astype(np.float32))
-            gp = nm.get_gaussian_parameters(sig_tensor)
-            n_g = nm.n_gaussian
-            sigmas = gp[n_g : 2 * n_g]
-            learned_sigma_mean = float(
-                sum(s.mean().item() for s in sigmas) / len(sigmas)
-            )
+            with torch.no_grad():
+                gp = nm.get_gaussian_parameters(torch.from_numpy(ch_signal).float())
+            sigmas = torch.stack(gp[nm.n_gaussian : 2 * nm.n_gaussian])
+            diag["learned_sigma_mean"] = float(sigmas.mean().item())
 
             sig_min = float(nm.min_signal.item())
             sig_max = float(nm.max_signal.item())
             coverage = float(np.mean((ch_signal >= sig_min) & (ch_signal <= sig_max)))
-
-            losses = self.train_losses[idx] if self.train_losses is not None else None
-            final_loss = losses[-1] if losses else float("nan")
-            loss_trend: str
-            if losses and len(losses) >= 20:
-                early = float(np.mean(losses[:10]))
-                late = float(np.mean(losses[-10:]))
-                if late < early * 0.9:
-                    loss_trend = "decreasing"
-                elif late > early * 1.1:
-                    loss_trend = "increasing"
-                else:
-                    loss_trend = "flat"
-            else:
-                loss_trend = "unknown"
-
-            diag: dict = {
-                "channel_index": channel_idx,
-                "final_loss": final_loss,
-                "loss_trend": loss_trend,
-                "has_nan_weights": has_nan,
-                "has_inf_weights": has_inf,
-                "learned_sigma_mean": learned_sigma_mean,
-                "signal_range_coverage": coverage,
-            }
+            diag["signal_range_coverage"] = coverage
 
             if wasserstein:
                 sampled = nm.sample_observation_from_signal(ch_signal)
                 real_noise = (ch_obs - ch_signal).ravel()
                 synth_noise = (sampled - ch_signal).ravel()
                 scale = sig_max - sig_min if sig_max > sig_min else 1.0
-                wd = _wd(real_noise / scale, synth_noise / scale)
-                diag["wasserstein_distance"] = float(wd)
+                diag["wasserstein_distance"] = float(
+                    wasserstein_distance(real_noise / scale, synth_noise / scale)
+                )
 
-            if has_nan or has_inf:
-                warnings.warn(
-                    f"Channel {channel_idx}: NaN or Inf detected in noise model "
-                    "weights. The model did not converge properly.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            if loss_trend == "increasing":
-                warnings.warn(
-                    f"Channel {channel_idx}: Training loss is increasing. "
-                    "Consider reducing the learning rate.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            if loss_trend == "flat" and final_loss > 10.0:
+            if diag["loss_trend"] == "flat" and diag["final_loss"] > 10.0:
                 warnings.warn(
                     f"Channel {channel_idx}: Training loss did not decrease "
-                    f"(final_loss={final_loss:.4f}). "
+                    f"(final_loss={diag['final_loss']:.4f}). "
                     "Consider more epochs or a different learning rate.",
                     UserWarning,
                     stacklevel=2,
@@ -544,7 +510,7 @@ class NoiseModelTrainer:
                     UserWarning,
                     stacklevel=2,
                 )
-            if wasserstein and diag.get("wasserstein_distance", 0.0) > 0.2:
+            if diag.get("wasserstein_distance", 0.0) > 0.2:
                 warnings.warn(
                     f"Channel {channel_idx}: Wasserstein distance between real and "
                     f"sampled noise is {diag['wasserstein_distance']:.4f} (> 0.2). "
@@ -583,70 +549,11 @@ class NoiseModelTrainer:
             If no noise models have been trained, or if the number of channels
             in ``signal`` does not match the number of noise models.
         """
-        if self.noise_models is None:
-            raise ValueError(
-                "No noise models available. Call train_from_pairs() first."
-            )
-
-        signal_array = reshape_array(signal, axes)
-
-        n_channels = signal_array.shape[1]
-        if n_channels != len(self.noise_models):
-            raise ValueError(
-                f"Number of channels ({n_channels}) must match number of noise "
-                f"models ({len(self.noise_models)})."
-            )
-
-        samples = np.stack(
-            [
-                noise_model.sample_observation_from_signal(signal_array[:, idx])
-                for idx, noise_model in enumerate(self.noise_models)
-            ],
-            axis=1,
+        samples = self.get_multichannel_model().sample_observation(
+            reshape_array(signal, axes)
         )
         return restore_array(samples, axes, signal.shape)
 
-    # ------------------------------------------------------------------
-    # Private helpers
-    # ------------------------------------------------------------------
-
-    def _run_diagnostics_after_training(self) -> None:
-        """Auto-run lightweight (no Wasserstein) diagnostics after training."""
-        if self.noise_models is None:
-            return
-        for idx, nm in enumerate(self.noise_models):
-            channel_idx = (
-                self.channel_indices[idx] if self.channel_indices is not None else idx
-            )
-            weight_arr = nm.weight.detach().cpu()
-            if bool(weight_arr.isnan().any().item()):
-                warnings.warn(
-                    f"Channel {channel_idx}: NaN detected in noise model weights "
-                    "after training. The model did not converge.",
-                    UserWarning,
-                    stacklevel=3,
-                )
-            if bool(weight_arr.isinf().any().item()):
-                warnings.warn(
-                    f"Channel {channel_idx}: Inf detected in noise model weights "
-                    "after training. The model did not converge.",
-                    UserWarning,
-                    stacklevel=3,
-                )
-            if self.train_losses is not None:
-                losses = self.train_losses[idx]
-                if losses and len(losses) >= 20:
-                    early = float(np.mean(losses[:10]))
-                    late = float(np.mean(losses[-10:]))
-                    if late > early * 1.1:
-                        warnings.warn(
-                            f"Channel {channel_idx}: Training loss increased during "
-                            "training. Consider reducing the learning rate.",
-                            UserWarning,
-                            stacklevel=3,
-                        )
-
-    # TODO why pass learning rate?
     def _train_single_channel(
         self,
         signal: NDArray,
@@ -684,7 +591,6 @@ class NoiseModelTrainer:
             The trained model and its per-epoch training losses.
         """
         config = GaussianMixtureNMConfig(
-            model_type="GaussianMixtureNoiseModel",
             min_signal=min_signal if min_signal is not None else float(signal.min()),
             max_signal=max_signal if max_signal is not None else float(signal.max()),
             n_gaussian=self.n_gaussian,

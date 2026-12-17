@@ -124,21 +124,11 @@ class MultiChannelNoiseModel(nn.Module):
         MultiChannelNMConfig
             Configuration holding the per-channel trained weights.
         """
-        configs = []
-        for ch_idx, nm in enumerate(self.noise_models):
-            configs.append(
-                GaussianMixtureNMConfig(
-                    weight=nm.weight.detach().cpu().numpy(),
-                    min_signal=float(nm.min_signal.item()),
-                    max_signal=float(nm.max_signal.item()),
-                    min_sigma=float(nm.min_sigma.item()),
-                    n_gaussian=nm.n_gaussian,
-                    n_coeff=nm.n_coeff,
-                    channel_index=ch_idx,
-                )
-            )
         return MultiChannelNMConfig(
-            noise_models=configs, channel_indices=list(range(len(self)))
+            noise_models=[
+                nm.to_config(channel_index=i) for i, nm in enumerate(self.noise_models)
+            ],
+            channel_indices=list(range(len(self))),
         )
 
     def likelihood(self, obs: torch.Tensor, signal: torch.Tensor) -> torch.Tensor:
