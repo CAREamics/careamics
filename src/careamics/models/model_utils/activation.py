@@ -36,5 +36,7 @@ def get_activation(activation: Union[SupportedActivation, str]) -> Callable:
         return nn.Softmax(dim=1)
     elif activation == SupportedActivation.NONE:
         return nn.Identity()
+    elif activation == SupportedActivation.MISH:
+        return nn.Mish()
     else:
         raise ValueError(f"Activation {activation} not supported.")
