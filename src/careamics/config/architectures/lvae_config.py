@@ -1,10 +1,21 @@
 """LVAE Pydantic model."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from .architecture_config import ArchitectureConfig
+
+NonLinearity = Literal[
+    "None",
+    "Sigmoid",
+    "Softmax",
+    "Tanh",
+    "ReLU",
+    "LeakyReLU",
+    "ELU",
+    "Mish",
+]
 
 
 # TODO: it is quite confusing to call this LVAEModel, as it is basically a config
@@ -39,11 +50,37 @@ class LVAEConfig(ArchitectureConfig):
     """Kernel size of the first bottom-up convolution."""
     decoder_blocks_per_layer: int = Field(default=1, ge=1)
     """Number of residual blocks per decoder layer."""
-    nonlinearity: Literal[
-        "None", "Sigmoid", "Softmax", "Tanh", "ReLU", "LeakyReLU", "ELU"
-    ] = Field(
+    nonlinearity: NonLinearity = Field(
         default="ELU",
     )
+
+    gate_nonlinearity: NonLinearity | None = None
+    """Gate activation. ``None`` uses ``nonlinearity``."""
+
+    res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd"
+    """Residual block layout. ``bacdbacd`` repeats batch norm, activation,
+    convolution and dropout."""
+
+    scale_initialisation: bool = False
+    """For ``bacbac``, divide the residual output by the square root of the
+    channel count when True."""
+
+    merge_type: Literal["cat", "interleave"] = "cat"
+    """How a top-down merge combines its inputs. ``cat`` concatenates channels.
+    ``interleave`` alternates them."""
+
+    resample_type: Literal["strided", "interpolate"] = "strided"
+    """Resampling operator. ``strided`` uses a strided or transposed convolution.
+    ``interpolate`` uses interpolation when upsampling."""
+
+    resample_each_block: bool = False
+    """When True, every residual block in a layer resamples by the layer's
+    ``downsampling``, which must be set. When False, only the first blocks
+    resample, counted down."""
+
+    downsampling: list[list[int]] | None = None
+    """Per-layer, per-axis number of halvings of one resampling. ``None``
+    resamples each layer once with the convolution strides."""
 
     predict_logvar: bool = True
     """Whether to predict log-variance (pixelwise uncertainty)."""
@@ -86,12 +123,6 @@ class LVAEConfig(ArchitectureConfig):
         if any(s < 1 for s in input_shape):
             raise ValueError(
                 f"Input shape must be greater than 1 in all dimensions"
-                f"(got {input_shape})."
-            )
-
-        if any(s < 64 for s in input_shape[-2:]):
-            raise ValueError(
-                f"Input shape must be greater or equal to 64 in XY dimensions"
                 f"(got {input_shape})."
             )
 
@@ -153,6 +184,91 @@ class LVAEConfig(ArchitectureConfig):
             )
 
         return z_dims
+
+    @model_validator(mode="after")
+    def validate_downsampling(self: Self) -> Self:
+        """Validate ``downsampling`` against the number of layers.
+
+        Returns
+        -------
+        Self
+            The validated configuration.
+
+        Raises
+        ------
+        ValueError
+            If ``downsampling`` is unset and an XY size is below 64 or
+            ``resample_each_block`` is True. If ``downsampling`` is set and its
+            length is not the number of layers, an entry does not have one value
+            per spatial axis, a value is negative, ``multiscale_count`` is above 1,
+            the encoder and decoder have a different number of spatial axes,
+            ``resample_each_block`` is used with different encoder and decoder
+            block counts, the input shape is not divisible by the total
+            downsampling, or the top latent has an odd YX size above 1.
+        """
+        if self.downsampling is None:
+            if any(s < 64 for s in self.input_shape[-2:]):
+                raise ValueError(
+                    f"Input shape must be greater or equal to 64 in XY dimensions"
+                    f"(got {self.input_shape})."
+                )
+            if self.resample_each_block:
+                raise ValueError("`resample_each_block` requires `downsampling`.")
+            return self
+        if len(self.downsampling) != len(self.z_dims):
+            raise ValueError(
+                "downsampling must have one entry per layer "
+                f"(got {len(self.downsampling)} for {len(self.z_dims)} layers)."
+            )
+        n_dims = len(self.input_shape)
+        if any(len(layer) != n_dims for layer in self.downsampling):
+            raise ValueError(
+                f"Each `downsampling` entry must have {n_dims} values, one per "
+                f"spatial axis (got {self.downsampling})."
+            )
+        if self.multiscale_count > 1:
+            raise ValueError("`downsampling` requires `multiscale_count=1`.")
+        if any(step < 0 for layer in self.downsampling for step in layer):
+            raise ValueError(
+                f"downsampling entries must be non-negative (got {self.downsampling})."
+            )
+        if len(self.encoder_conv_strides) != len(self.decoder_conv_strides):
+            raise ValueError(
+                "`downsampling` requires the encoder and decoder to have the same "
+                "number of spatial axes."
+            )
+        if (
+            self.resample_each_block
+            and self.encoder_blocks_per_layer != self.decoder_blocks_per_layer
+        ):
+            raise ValueError(
+                "`resample_each_block` requires the same number of encoder and "
+                "decoder blocks per layer."
+            )
+        repeats = self.encoder_blocks_per_layer if self.resample_each_block else 1
+        factors = [
+            2 ** (repeats * sum(layer[axis] for layer in self.downsampling))
+            for axis in range(n_dims)
+        ]
+        if any(
+            size % factor
+            for size, factor in zip(self.input_shape, factors, strict=True)
+        ):
+            raise ValueError(
+                f"Input shape {self.input_shape} must be divisible by the total "
+                f"downsampling {factors} on each axis."
+            )
+        top = [
+            size // factor
+            for size, factor in zip(self.input_shape, factors, strict=True)
+        ]
+        # inference parameters are cropped to even sizes in YX
+        if any(size > 1 and size % 2 for size in top[-2:]):
+            raise ValueError(
+                f"Input shape {self.input_shape} gives a top latent of size {top}, "
+                f"whose YX sizes must be 1 or even."
+            )
+        return self
 
     def set_3D(self, is_3D: bool) -> None:
         """

@@ -572,3 +572,75 @@ def kl_normal_mc(z, p_mulv, q_mulv):
     p_distrib = Normal(p_mu.get(), p_std)
     q_distrib = Normal(q_mu.get(), q_std)
     return q_distrib.log_prob(z) - p_distrib.log_prob(z)
+
+
+def interleave(tensor1: torch.Tensor, tensor2: torch.Tensor) -> torch.Tensor:
+    """Interleave two tensors along the channel axis.
+
+    Parameters
+    ----------
+    tensor1 : torch.Tensor
+        First tensor.
+    tensor2 : torch.Tensor
+        Second tensor. Must have the same shape as ``tensor1``.
+
+    Returns
+    -------
+    torch.Tensor
+        Tensor whose channels are ``tensor1`` and ``tensor2`` alternating,
+        starting with ``tensor1``.
+
+    Raises
+    ------
+    ValueError
+        If the tensors have different shapes.
+    """
+    if tensor1.shape != tensor2.shape:
+        raise ValueError(
+            f"Tensors must have the same shape, got {tensor1.shape} and "
+            f"{tensor2.shape}."
+        )
+    stacked = torch.stack((tensor1, tensor2), dim=2)
+    batch, channels = stacked.shape[:2]
+    return stacked.reshape(batch, 2 * channels, *stacked.shape[3:])
+
+
+class LinearUpsample(nn.Module):
+    """Upsample each spatial axis by linear interpolation.
+
+    Parameters
+    ----------
+    scale_factor : Sequence of int
+        Scale factor along each spatial axis.
+    """
+
+    def __init__(self, scale_factor: Sequence[int]) -> None:
+        """Constructor.
+
+        Parameters
+        ----------
+        scale_factor : Sequence of int
+            Scale factor along each spatial axis.
+        """
+        super().__init__()
+        self.scale_factor = [int(factor) for factor in scale_factor]
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Upsample the input.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Input tensor of shape (N, C, *spatial).
+
+        Returns
+        -------
+        torch.Tensor
+            The upsampled tensor.
+        """
+        mode = {1: "linear", 2: "bilinear", 3: "trilinear"}[x.dim() - 2]
+        return nn.functional.interpolate(
+            x,
+            scale_factor=[float(factor) for factor in self.scale_factor],
+            mode=mode,
+        )
