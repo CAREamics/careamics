@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from careamics.careamist import CAREamist
 from careamics.config.factories import create_advanced_n2v_config
+from careamics.config.factories.cosdd_factory import create_advanced_cosdd_config
 from careamics.config.factories.hdn_factory import create_hdn_config
 
 
@@ -425,3 +426,34 @@ def test_predict_hdn_returns_uncertainty_tiled(tmp_path: Path):
     assert predicted[0].shape == (1, 128, 128)
     assert uncertainty[0].shape == predicted[0].shape
     assert np.all(uncertainty[0] > 0)
+
+
+@pytest.mark.mps_gh_fail
+def test_predict_cosdd(tmp_path: Path):
+    """COSDD predicts with its direct denoiser or by averaging samples."""
+    train_array = random_array((2, 16, 16), seed=42)
+    config = create_advanced_cosdd_config(
+        experiment_name="test",
+        data_type="array",
+        axes="SYX",
+        patch_size=(16, 16),
+        batch_size=2,
+        num_epochs=1,
+        num_steps=1,
+        num_workers=0,
+        n_grad_batches=1,
+        model_params={"s_code_channels": 8, "n_layers": 2, "checkpointed": False},
+        trainer_params={"accelerator": "cpu", "num_sanity_val_steps": 0},
+    )
+    careamist = CAREamist(config=config, work_dir=tmp_path, enable_progress_bar=False)
+    careamist.train(train_data=train_array, val_data=train_array)
+
+    predicted, _ = careamist.predict(train_array)
+    predicted_again, _ = careamist.predict(train_array)
+    assert predicted[0].shape == (2, 16, 16)
+    np.testing.assert_array_equal(predicted[0], predicted_again[0])
+
+    predicted, uncertainty, _ = careamist.predict(train_array, n_predictions=2)
+    assert predicted[0].shape == (2, 16, 16)
+    assert uncertainty[0].shape == predicted[0].shape
+    assert np.any(uncertainty[0] > 0)

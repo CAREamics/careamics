@@ -41,7 +41,7 @@ class UNetConfig(ArchitectureConfig):
 
     # TODO we are not using this, so why make it a choice?
     final_activation: Literal[
-        "None", "Sigmoid", "Softmax", "Tanh", "ReLU", "LeakyReLU"
+        "None", "Sigmoid", "Softmax", "Tanh", "ReLU", "LeakyReLU", "Mish"
     ] = Field(default="None", validate_default=True)
     """Final activation function."""
 
