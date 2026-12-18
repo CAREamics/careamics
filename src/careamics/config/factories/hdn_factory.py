@@ -6,6 +6,7 @@ from typing import Any, Literal
 from careamics.config.algorithms import HDNAlgorithm
 from careamics.config.architectures import LVAEConfig
 from careamics.config.augmentations import XYFlipConfig, XYRandomRotate90Config
+from careamics.config.data import DataInputFormat
 from careamics.config.data.normalization_config import (
     NormalizationConfig,
     NormalizationStr,
@@ -25,7 +26,7 @@ from .training_factory import create_training_configuration, update_trainer_para
 def create_hdn_config(
     *,
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -50,7 +51,7 @@ def create_hdn_config(
     ----------
     experiment_name : str
         Name of the experiment.
-    data_type : {"array", "tiff", "zarr", "czi", "custom"}
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).
@@ -87,7 +88,7 @@ def create_hdn_config(
 def create_advanced_hdn_config(
     *,
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -125,7 +126,7 @@ def create_advanced_hdn_config(
     ----------
     experiment_name : str
         Name of the experiment.
-    data_type : {"array", "tiff", "zarr", "czi", "custom"}
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).

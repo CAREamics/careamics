@@ -1,5 +1,7 @@
 """Main interface for training and predicting with CAREamics."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
@@ -10,6 +12,7 @@ from numpy.typing import NDArray
 
 from .config.algorithms import CAREAlgorithm, N2NAlgorithm, N2VAlgorithm, SegAlgorithm
 from .config.configuration import Configuration
+from .config.cryocare_configuration import CryoCAREConfiguration
 from .config.data import DataInputFormat
 from .config.hdn_configuration import HDNConfiguration
 from .config.microsplit_configuration import MicroSplitConfiguration
@@ -67,6 +70,7 @@ ConfigurationType = (
     | Configuration[N2NAlgorithm]
     | Configuration[N2VAlgorithm]
     | Configuration[SegAlgorithm]
+    | CryoCAREConfiguration
     | HDNConfiguration
     | MicroSplitConfiguration
 )
@@ -491,7 +495,7 @@ class CAREamist:
         dl_logger: str | None,
         experiment_name: str,
         work_dir: Path,
-        config: Configuration,
+        config: Configuration[Any, Any],
         version: int = 0,
     ) -> CoLogger:
         """Create the logger for the experiment.
@@ -1275,7 +1279,7 @@ class CAREamist:
         output_axes : str | None, default=None
             Output axes used for reshaping prediction. If None, uses `target_axes` from
             the training configuration.
-        data_type : {"array", "tiff", "czi", "zarr", "custom"}, optional
+        data_type : DataInputFormat, optional
             Type of the input data.
         num_workers : int, optional
             Number of workers for the dataloader, by default None.

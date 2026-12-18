@@ -1,11 +1,13 @@
 """Module for loading CAREamics models and configs from a checkpoint."""
 
+from __future__ import annotations
+
 from pathlib import Path
 from typing import Any
 
 import torch
 
-from careamics.config.configuration import AlgorithmConfig, Configuration
+from careamics.config.configuration import Configuration
 from careamics.config.factories.config_discriminators import instantiate_config
 from careamics.config.support import SupportedAlgorithm
 from careamics.lightning.modules import CAREamicsModule, get_module_cls
@@ -49,7 +51,7 @@ def load_module_from_checkpoint(checkpoint_path: Path) -> CAREamicsModule:
 
 def load_config_from_checkpoint(
     checkpoint_path: Path,
-) -> Configuration[AlgorithmConfig]:
+) -> Configuration[Any, Any]:
     """
     Load a CAREamics config from a checkpoint.
 
