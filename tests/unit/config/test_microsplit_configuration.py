@@ -23,7 +23,7 @@ def test_checkpointing_warning(
         axes="YX",
         patch_size=[64, 64],
         batch_size=8,
-        output_channels=2,
+        n_channels_out=2,
         checkpoint_params={"save_top_k": save_top_k, "save_last": True},
     )
 

@@ -17,9 +17,6 @@ class MicroSplitDataConfig(DataConfig[DefaultAugs]):
     multiscale_count: int = Field(default=1, ge=1)
     """Number of lateral-context scales to construct for MicroSplit inputs."""
 
-    padding_mode: Literal["reflect", "wrap"] = "reflect"
-    """Padding mode used when lateral-context patches extend beyond image borders."""
-
     alpha_ranges: Annotated[
         Sequence[tuple[float, float]] | None,
         AfterValidator(alpha_ranges_wellformed),
@@ -90,12 +87,7 @@ class MicroSplitDataConfig(DataConfig[DefaultAugs]):
             new_in_memory=new_in_memory,
             new_dataloader_params=new_dataloader_params,
         )
-        model_dict.update(
-            {
-                "multiscale_count": self.multiscale_count,
-                "padding_mode": self.padding_mode,
-            }
-        )
+        model_dict["multiscale_count"] = self.multiscale_count
         return MicroSplitDataConfig(**model_dict)
 
     @model_validator(mode="after")
@@ -118,17 +110,17 @@ class MicroSplitDataConfig(DataConfig[DefaultAugs]):
         return self
 
     @model_validator(mode="after")
-    def raise_unsupported_features(self):
-        """Raise error for features not supported by MicroSplit.
+    def validate_patch_filter_reference_channel(self) -> Self:
+        """Reject a patch filter that does not use the single filter channel.
 
         Returns
         -------
         Self
             Validated config.
         """
-        if self.patch_filter is not None:
-            raise NotImplementedError(
-                # temporary
-                "Patch filtering is currently not implemented for MicroSplit."
+        if self.patch_filter is not None and self.patch_filter.ref_channel != 0:
+            raise ValueError(
+                "MicroSplit patch filtering uses a single-channel image, so "
+                "`patch_filter.ref_channel` must be 0."
             )
         return self

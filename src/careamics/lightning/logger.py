@@ -1,5 +1,7 @@
 """CoLogger module for CAREamics."""
 
+from __future__ import annotations
+
 import importlib.util
 from pathlib import Path
 from typing import Any
@@ -71,7 +73,7 @@ class CoLogger(Logger):
         self,
         experiment_name: str,
         work_dir: Path,
-        config: Configuration,
+        config: Configuration[Any, Any],
         dl_logger: str | None = None,
         log_version: int = 0,
         finalize_after_fit: bool = True,
