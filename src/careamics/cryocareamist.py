@@ -1,7 +1,7 @@
 """CryoCARE-specific user interface."""
 
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 
 from lightning.pytorch import Callback
 from numpy.typing import NDArray
@@ -12,7 +12,7 @@ from .careamist import (
     OutputType,
     OutputTypeWithUncertainty,
 )
-from .dataset.factory import Loading
+from .dataset.factory import ImageStackLoading, Loading
 from .image_io import WriteFunc
 from .lightning.checkpoint_record_logger import CheckpointRecord
 from .lightning.data import InputVar
@@ -295,23 +295,43 @@ class CryoCAREamist:
             If the odd and even reconstruction sequences have different lengths or
             an output-writing option is invalid.
         """
+        # mypy requires narrowing the type of `loading`, otherwise it cannot check
+        # all the possible unions in the overloads...
         try:
-            cast(Any, self._careamist).predict_to_disk(
-                pred_data=odd_reconstructions,
-                pred_data_target=even_reconstructions,
-                prediction_dir=prediction_dir,
-                batch_size=batch_size,
-                tile_size=tile_size,
-                tile_overlap=tile_overlap,
-                num_workers=num_workers,
-                in_memory=in_memory,
-                loading=loading,
-                checkpoint=checkpoint,
-                write_type=write_type,
-                write_extension=write_extension,
-                write_func=write_func,
-                write_func_kwargs=write_func_kwargs,
-            )
+            if isinstance(loading, ImageStackLoading):
+                self._careamist.predict_to_disk(
+                    pred_data=odd_reconstructions,
+                    pred_data_target=even_reconstructions,
+                    prediction_dir=prediction_dir,
+                    batch_size=batch_size,
+                    tile_size=tile_size,
+                    tile_overlap=tile_overlap,
+                    num_workers=num_workers,
+                    in_memory=in_memory,
+                    loading=loading,
+                    checkpoint=checkpoint,
+                    write_type=write_type,
+                    write_extension=write_extension,
+                    write_func=write_func,
+                    write_func_kwargs=write_func_kwargs,
+                )
+            else:
+                self._careamist.predict_to_disk(
+                    pred_data=odd_reconstructions,
+                    pred_data_target=even_reconstructions,
+                    prediction_dir=prediction_dir,
+                    batch_size=batch_size,
+                    tile_size=tile_size,
+                    tile_overlap=tile_overlap,
+                    num_workers=num_workers,
+                    in_memory=in_memory,
+                    loading=loading,
+                    checkpoint=checkpoint,
+                    write_type=write_type,
+                    write_extension=write_extension,
+                    write_func=write_func,
+                    write_func_kwargs=write_func_kwargs,
+                )
         except ValueError as error:
             _adapt_pair_validation_error(error)
 
