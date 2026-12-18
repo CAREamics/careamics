@@ -396,6 +396,14 @@ class CziImageStack:
 
         return patch
 
+    def load(self):
+        """Load the CZI data into memory.
+
+        This is just a placeholder for compatibility with the protocol.
+        (CZI stacks are accessed on-demand and do not require explicit loading.)
+        """
+        pass
+
     def _get_shape(self) -> tuple[str, list[int], Rectangle, dict[str, int]]:
         """Determine the shape of the selected scene.
 

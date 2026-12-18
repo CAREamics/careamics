@@ -189,6 +189,7 @@ class MrcImageStack:
         """
         return self._mrc is not None
 
+    @property
     def size_in_mb(self) -> float:
         """Size of the data in memory in megabytes.
 
