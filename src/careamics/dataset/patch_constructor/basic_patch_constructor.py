@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 from careamics.dataset.image_stack import GenericImageStack
 from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.dataset.patching import Patching, PatchSpecs
+from careamics.utils.ram import get_available_ram
 
 from .metadata_utils import ImageMetadata, get_image_metadata
 from .patch_constructor import PatchConstr
@@ -56,6 +57,8 @@ class BasicPatchConstr(PatchConstr):
         self.target_extractor = target_extractor
         self.patching_strategy = patching_strategy
         self.channels = channels
+
+        self._loading_to_memory()
 
     @property
     def n_patches(self):
@@ -207,6 +210,39 @@ class BasicPatchConstr(PatchConstr):
             else None
         )
         return input_patch, target_patch
+
+    def _loading_to_memory(self) -> bool:
+        """Determine if all image stacks can be loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all image stacks were successfully loaded into memory,
+            otherwise `False`.
+        """
+        needed_memory = sum(
+            [stack.size_in_mb for stack in self.input_extractor.image_stacks]
+        )
+        if self.target_extractor is not None:
+            needed_memory += sum(
+                [stack.size_in_mb for stack in self.target_extractor.image_stacks]
+            )
+        available_memory = get_available_ram()
+        print(
+            f"needed memory: {needed_memory} MB, "
+            f"available memory: {available_memory} MB"
+        )
+        if needed_memory < 0.75 * available_memory:
+            print("Trying to load all the data into memory...")
+            _stacks = self.input_extractor.image_stacks
+            if self.target_extractor is not None:
+                _stacks.extend(self.target_extractor.image_stacks)
+            for stack in _stacks:
+                stack.load()
+
+            return True
+
+        return False
 
     # Note: this is used by the FileIterSampler
     def get_patch_indices(self, data_idx: int) -> Sequence[int]:
