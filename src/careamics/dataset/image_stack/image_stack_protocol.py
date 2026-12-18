@@ -51,6 +51,11 @@ class ImageStack(Protocol):
         """Original axes of the data."""
         ...
 
+    @property
+    def size_in_mb(self) -> float:
+        """Size of the image data in megabytes."""
+        ...
+
     def extract_patch(
         self,
         sample_idx: int,
@@ -76,6 +81,10 @@ class ImageStack(Protocol):
         numpy.ndarray
             A patch of the image data from a particular sample with dimensions C(Z)YX.
         """
+        ...
+
+    def load(self) -> None:
+        """Load the entire image stack into memory."""
         ...
 
 
