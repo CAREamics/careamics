@@ -69,11 +69,11 @@ class CryoCAREDataConfig(DataConfig[CryoCAREAugs]):
     """CryoCARE-specific augmentations. This parameter is automatically populated and
     cannot be set by users. Any supplied value will be overwritten."""
 
-    # TODO in cryocare example, num validation patches created is 120
-    # - are they all used in CSBDeep?
-    # - does it matter to have as many?
     n_val_patches: int = Field(default=50, ge=20)
-    """The number of patches to set aside for validation during training."""
+    """The number of validation patches drawn from the validation region along the
+    `tilt_axis`. If the region contains fewer patches, all of them are used. When a
+    `patch_filter` is set, background patches are only used if there are not enough
+    foreground patches."""
 
     @model_validator(mode="before")
     @classmethod
