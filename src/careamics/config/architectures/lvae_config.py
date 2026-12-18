@@ -179,6 +179,30 @@ class LVAEConfig(ArchitectureConfig):
         """
         return len(self.input_shape) == 3
 
+    def get_num_input_channels(self) -> int:
+        """
+        Get the number of input channels.
+
+        LVAE models currently support a single input channel.
+
+        Returns
+        -------
+        int
+            Number of input channels.
+        """
+        return 1
+
+    def get_num_output_channels(self) -> int:
+        """
+        Get the number of output channels.
+
+        Returns
+        -------
+        int
+            Number of output channels.
+        """
+        return self.output_channels
+
     def uses_batch_norm(self) -> bool:
         """
         Return whether the model uses batch normalization.
