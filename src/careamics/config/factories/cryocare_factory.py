@@ -4,6 +4,9 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from careamics.config.algorithms import CryoCAREAlgorithm
+from careamics.config.algorithms.cryocare_algorithm_config import (
+    CRYOCARE_LEARNING_RATE,
+)
 from careamics.config.cryocare_configuration import CryoCAREConfiguration
 from careamics.config.data import CryoCAREDataConfig, DataInputFormat
 from careamics.config.data.normalization_config import (
@@ -230,7 +233,7 @@ def create_advanced_cryocare_config(
         model=model_config,
         optimizer=OptimizerConfig(
             name=optimizer,
-            parameters=optimizer_params or {},
+            parameters={"lr": CRYOCARE_LEARNING_RATE, **(optimizer_params or {})},
         ),
         lr_scheduler=LrSchedulerConfig(
             name=lr_scheduler,
