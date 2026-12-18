@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 
 from bioimageio.spec.generic.v0_3 import CiteEntry
-from pydantic import AfterValidator, Field, field_validator
+from pydantic import AfterValidator, Field
 
 from careamics.config.architectures import UNetConfig
 from careamics.config.lightning.optimizer_configs import OptimizerConfig
@@ -102,31 +102,7 @@ class CryoCAREAlgorithm(UNetBasedAlgorithm):
             name="Adam", parameters={"lr": CRYOCARE_LEARNING_RATE}
         )
     )
-    """Optimizer, Adam with CryoCARE's reference learning rate by default. The
-    reference learning rate is used whenever `lr` is not specified."""
-
-    @field_validator("optimizer", mode="after")
-    @classmethod
-    def set_default_learning_rate(cls, optimizer: OptimizerConfig) -> OptimizerConfig:
-        """Set CryoCARE's reference learning rate if `lr` is not specified.
-
-        Parameters
-        ----------
-        optimizer : OptimizerConfig
-            Optimizer configuration.
-
-        Returns
-        -------
-        OptimizerConfig
-            Optimizer configuration with a learning rate.
-        """
-        if "lr" in optimizer.parameters:
-            return optimizer
-
-        return OptimizerConfig(
-            name=optimizer.name,
-            parameters={"lr": CRYOCARE_LEARNING_RATE, **optimizer.parameters},
-        )
+    """Optimizer, Adam with CryoCARE's reference learning rate by default."""
 
     def get_algorithm_friendly_name(self) -> str:
         """Return the friendly algorithm name.
