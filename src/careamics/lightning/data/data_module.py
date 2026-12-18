@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from torch.utils.data import DataLoader, Sampler
 from torch.utils.data._utils.collate import default_collate
 
+from careamics.config.data.cryocare_data_config import CryoCAREDataConfig
 from careamics.config.data.data_config import DataConfig
 from careamics.config.data.microsplit_data_config import MicroSplitDataConfig
 from careamics.config.factories.config_discriminators import instantiate_data_config
@@ -26,6 +27,7 @@ from careamics.dataset.factory import (
     create_microsplit_pred_dataset_from_data,
     create_microsplit_train_val_datasets,
     create_pred_dataset,
+    create_tilt_axis_split_datasets,
     create_train_val_datasets,
     create_val_split_datasets,
 )
@@ -204,9 +206,11 @@ class CareamicsDataModule(L.LightningDataModule):
             or None.
         val_data : Any, default=None
             Validation data. If not provided, `data_config.n_val_patches` patches will
-            selected from the training data for validation. If custom `loading` is
-            provided it can be any type, otherwise it must be a `pathlib.Path`, `str`,
-            `numpy.ndarray` or a sequence of these, or None.
+            selected from the training data for validation. For CryoCARE, validation
+            patches are always taken from a slab along the tilt axis, sized by
+            `data_config.validation_fraction`, and validation data cannot be provided.
+            If custom `loading` is provided it can be any type, otherwise it must be a
+            `pathlib.Path`, `str`, `numpy.ndarray` or a sequence of these, or None.
         val_data_target : Any, default=None
             Validation data target. If custom `loading` is provided it can be any type,
             otherwise it must be a `pathlib.Path`, `str`, `numpy.ndarray` or a sequence
@@ -228,6 +232,11 @@ class CareamicsDataModule(L.LightningDataModule):
             `ImageStackLoading` is for custom chunked or memory-mapped next-generation
             file formats enabling  single patches to be read from disk at a time.
             If the data type is not custom `loading` should be `None`.
+
+        Raises
+        ------
+        ValueError
+            If validation data is provided with a CryoCARE data configuration.
         """
         super().__init__()
 
@@ -235,6 +244,16 @@ class CareamicsDataModule(L.LightningDataModule):
             self.config: DataConfig[Any] = data_config
         else:
             self.config = instantiate_data_config(data_config)
+
+        if isinstance(self.config, CryoCAREDataConfig) and (
+            val_data is not None or val_data_target is not None
+        ):
+            raise ValueError(
+                "CryoCARE does not accept validation data, validation patches are "
+                "selected from the training data along the tilt axis. Remove "
+                "`val_data` and `val_data_target`, and use `validation_fraction` in "
+                "the configuration to set the size of the validation region."
+            )
 
         self.rng = np.random.default_rng(seed=self.config.seed)
 
@@ -324,13 +343,26 @@ class CareamicsDataModule(L.LightningDataModule):
                         "MicroSplit. Please provide explicit validation data through "
                         "`val_data` and `val_data_target`."
                     )
-                self.train_dataset, self.val_dataset = create_val_split_datasets(
-                    self.config,
-                    self._data,
-                    self.loading,
-                    self.rng,
-                    self.model_constraints,
-                )
+                if isinstance(self.config, CryoCAREDataConfig):
+                    (
+                        self.train_dataset,
+                        self.val_dataset,
+                    ) = create_tilt_axis_split_datasets(
+                        self.config,
+                        self._data,
+                        self.loading,
+                        tilt_axis=self.config.tilt_axis,
+                        validation_fraction=self.config.validation_fraction,
+                        model_constraints=self.model_constraints,
+                    )
+                else:
+                    self.train_dataset, self.val_dataset = create_val_split_datasets(
+                        self.config,
+                        self._data,
+                        self.loading,
+                        self.rng,
+                        self.model_constraints,
+                    )
                 self._val_patch_specs = self._record_val_patch_specs()
             elif isinstance(self._data, TrainValData):
                 if isinstance(self.config, MicroSplitDataConfig):

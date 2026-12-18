@@ -407,7 +407,7 @@ def create_val_split_datasets(
 
 
 def create_tilt_axis_split_datasets(
-    config: DataConfig,
+    config: DataConfig[Any],
     data: TrainValSplitData[Any],
     loading: Loading,
     tilt_axis: Literal["Y", "X", "Z"] = "Y",
