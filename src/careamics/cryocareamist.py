@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any, NoReturn
 
+import torch
 from lightning.pytorch import Callback
 from numpy.typing import NDArray
 
@@ -12,6 +13,8 @@ from .careamist import (
     OutputType,
     OutputTypeWithUncertainty,
 )
+from .config.cryocare_configuration import CryoCAREConfiguration
+from .config.utils.configuration_io import load_configuration
 from .dataset.factory import ImageStackLoading, Loading
 from .image_io import WriteFunc
 from .lightning.checkpoint_record_logger import CheckpointRecord
@@ -35,22 +38,87 @@ def _adapt_pair_validation_error(error: ValueError) -> NoReturn:
     raise error
 
 
+def _validate_cryocare_checkpoint(checkpoint_path: Path | str) -> None:
+    """Raise an error if a checkpoint does not contain a CryoCARE model.
+
+    Parameters
+    ----------
+    checkpoint_path : Path | str
+        Path to the checkpoint file.
+
+    Raises
+    ------
+    ValueError
+        If the checkpoint has no algorithm configuration, or if its algorithm is
+        not CryoCARE.
+    """
+    # mmap allows not loading it yet
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", mmap=True)
+    try:
+        algorithm = checkpoint["hyper_parameters"]["algorithm_config"]["algorithm"]
+    except KeyError as error:
+        raise ValueError(
+            f"Checkpoint at {checkpoint_path} does not contain a CAREamics "
+            "algorithm configuration."
+        ) from error
+
+    if algorithm != "cryocare":
+        raise ValueError(
+            f"Checkpoint at {checkpoint_path} contains a '{algorithm}' model, "
+            "expected 'cryocare'. If you intend to use another algorithm, then use "
+            "the CAREamist class rather than the CryoCAREamist."
+        )
+
+
+def _load_cryocare_config(config: Any) -> CryoCAREConfiguration:
+    """Load a configuration and raise an error if it is not a CryoCARE one.
+
+    Parameters
+    ----------
+    config : Configuration | Path | str
+        CAREamics configuration, or a path to a configuration file.
+
+    Returns
+    -------
+    CryoCAREConfiguration
+        The CryoCARE configuration.
+
+    Raises
+    ------
+    ValueError
+        If the configuration is not a CryoCARE configuration.
+    """
+    if isinstance(config, (Path, str)):
+        config = load_configuration(config)
+
+    if not isinstance(config, CryoCAREConfiguration):
+        algorithm = getattr(
+            getattr(config, "algorithm_config", None), "algorithm", None
+        )
+        raise ValueError(
+            f"Configuration is for a '{algorithm}' model, expected 'cryocare'. Use "
+            "`careamics.config.factories.create_cryocare_config` to create a "
+            "CryoCARE configuration. If you intend to use another algorithm, then use "
+            "the CAREamist class rather than the CryoCAREamist."
+        )
+    return config
+
+
 class CryoCAREamist:
     """High-level interface for CryoCARE training and prediction.
 
     Parameters
     ----------
-    config : Configuration | Path | str, default=None
+    config : CryoCAREConfiguration | Path | str, default=None
         CAREamics configuration, or a path to a configuration file. See
         `careamics.config.factories` for methods to build configurations. `config`
-        is mutually exclusive with `checkpoint_path` and `bmz_path`.
+        is mutually exclusive with `checkpoint_path`.
     checkpoint_path : Path | str, default=None
         Path to a checkpoint file from which to load the model and configuration.
-        `checkpoint_path` is mutually exclusive with `config` and `bmz_path`.
+        `checkpoint_path` is mutually exclusive with `config`.
     bmz_path : Path | str, default=None
-        Path to a BioImage Model Zoo archive from which to load the model and
-        configuration. `bmz_path` is mutually exclusive with `config` and
-        `checkpoint_path`.
+        Path to a BioImage Model Zoo archive. Loading from the BioImage Model Zoo is
+        not yet supported for CryoCARE.
     work_dir : Path | str, default=None
         Working directory in which to save training outputs. If None, the current
         working directory will be used.
@@ -77,13 +145,13 @@ class CryoCAREamist:
 
         Parameters
         ----------
-        config : Configuration | Path | str, default=None
+        config : CryoCAREConfiguration | Path | str, default=None
             CAREamics configuration, or a path to a configuration file.
         checkpoint_path : Path | str, default=None
             Path to a checkpoint file from which to load the model and configuration.
         bmz_path : Path | str, default=None
-            Path to a BioImage Model Zoo archive from which to load the model and
-            configuration.
+            Path to a BioImage Model Zoo archive. Loading from the BioImage Model Zoo
+            is not yet supported for CryoCARE.
         work_dir : Path | str, default=None
             Working directory in which to save training outputs. If None, the current
             working directory is used.
@@ -91,11 +159,28 @@ class CryoCAREamist:
             Additional callbacks to use during training.
         enable_progress_bar : bool, default=True
             Whether to display the progress bar.
+
+        Raises
+        ------
+        ValueError
+            If `config` or `checkpoint_path` is not for a CryoCARE model.
+        NotImplementedError
+            If `bmz_path` is provided.
         """
+        if bmz_path is not None:
+            raise NotImplementedError(
+                "Loading CryoCARE models from the BioImage Model Zoo is not yet "
+                "supported."
+            )
+
+        if config is not None:
+            config = _load_cryocare_config(config)
+        if checkpoint_path is not None:
+            _validate_cryocare_checkpoint(checkpoint_path)
+
         self._careamist = CAREamist(
             config=config,
             checkpoint_path=checkpoint_path,
-            bmz_path=bmz_path,
             work_dir=work_dir,
             callbacks=callbacks,
             enable_progress_bar=enable_progress_bar,
@@ -373,8 +458,7 @@ class CryoCAREamist:
     ) -> None:
         """Export the model to the BioImage Model Zoo format.
 
-        This method packages the current weights into a zip file that can be uploaded
-        to the BioImage Model Zoo. `path_to_archive` should end with a `.zip` suffix.
+        Export to the BioImage Model Zoo is not yet supported for CryoCARE.
 
         Parameters
         ----------
@@ -392,15 +476,14 @@ class CryoCAREamist:
             Description of the data the model was trained on.
         covers : list of pathlib.Path or str, default=None
             Paths to the cover images.
+
+        Raises
+        ------
+        NotImplementedError
+            Always, as export is not yet supported for CryoCARE.
         """
-        self._careamist.export_to_bmz(
-            path_to_archive=path_to_archive,
-            friendly_model_name=friendly_model_name,
-            input_array=input_array,
-            authors=authors,
-            general_description=general_description,
-            data_description=data_description,
-            covers=covers,
+        raise NotImplementedError(
+            "Exporting CryoCARE models to the BioImage Model Zoo is not yet supported."
         )
 
     def stop_training(self) -> None:
