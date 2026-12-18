@@ -146,6 +146,19 @@ class InMemoryImageStack:
         """
         return self._original_axes
 
+    @property
+    def size_in_mb(self) -> float:
+        """Size of the data in memory in megabytes.
+
+        Returns
+        -------
+        float
+            Size of the data in memory in megabytes.
+        """
+        if self._data is None:
+            return 0.0
+        return self._data.nbytes / (1024**2)
+
     @classmethod
     def from_array(cls, data: NDArray, axes: str) -> Self:
         """Construct an in-memory stack from an array.

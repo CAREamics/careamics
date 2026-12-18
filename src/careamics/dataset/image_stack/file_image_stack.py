@@ -200,6 +200,19 @@ class FileImageStack:
         """
         return self.axes
 
+    @property
+    def size_in_mb(self) -> float:
+        """Size of the data in memory in megabytes.
+
+        Returns
+        -------
+        float
+            Size of the data in memory in megabytes.
+        """
+        if self._data is None:
+            return self.source.stat().st_size / (1024**2)
+        return self._data.nbytes / (1024**2)
+
     @classmethod
     def from_tiff(
         cls,

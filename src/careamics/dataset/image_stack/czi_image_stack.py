@@ -267,6 +267,17 @@ class CziImageStack:
         shape_list[s_idx : s_idx + 1] = sample_sizes
         return tuple(shape_list)
 
+    @property
+    def size_in_mb(self) -> float:
+        """Size of the image stack in megabytes.
+
+        Returns
+        -------
+        float
+            Size of the image stack in MB.
+        """
+        return np.prod(self.data_shape) * self.data_dtype().itemsize / (1024**2)
+
     def extract_patch(
         self,
         sample_idx: int,
@@ -368,8 +379,7 @@ class CziImageStack:
                 if extracted_roi.ndim == 3:
                     if extracted_roi.shape[-1] > 1:
                         raise ValueError(
-                            "CZI files with RGB channels are currently not "
-                            "supported."
+                            "CZI files with RGB channels are currently not supported."
                         )
 
                     # remove channel dimension

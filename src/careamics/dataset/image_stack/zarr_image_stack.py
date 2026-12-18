@@ -140,6 +140,20 @@ class ZarrImageStack:
         """
         return self._original_axes
 
+    @property
+    def size_in_mb(self) -> float:
+        """Size of the data in memory in megabytes.
+
+        Returns
+        -------
+        float
+            Size of the data in memory in megabytes.
+        """
+        # init method has already check this and
+        # raises an error if _array is not a zarr.Array
+        assert isinstance(self._array, zarr.Array)
+        return self._array.nbytes_stored() / (1024**2)
+
     def extract_patch(
         self,
         sample_idx: int,
