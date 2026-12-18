@@ -12,7 +12,7 @@ from .careamist import (
     OutputType,
     OutputTypeWithUncertainty,
 )
-from .dataset.factory import ImageStackLoading, Loading, ReadFuncLoading
+from .dataset.factory import Loading
 from .image_io import WriteFunc
 from .lightning.checkpoint_record_logger import CheckpointRecord
 from .lightning.data import InputVar
@@ -103,8 +103,8 @@ class CryoCAREamist:
 
     def train(
         self,
-        odd_reconstructions: InputVar,
-        even_reconstructions: InputVar,
+        odd_reconstructions: Any,
+        even_reconstructions: Any,
         *,
         filtering_mask: InputVar | None = None,
         loading: Loading = None,
@@ -112,16 +112,17 @@ class CryoCAREamist:
         """Train CryoCARE using paired odd and even reconstructions.
 
         The training data can be provided as paths, arrays, or sequences of paths or
-        arrays. Validation data is intentionally not exposed by this interface;
-        automatic validation remains controlled by the CryoCARE configuration.
+        arrays. Validation data is automatically split from training.
 
         Parameters
         ----------
-        odd_reconstructions : pathlib.Path, str, numpy.ndarray, or sequence of these
-            Odd reconstructions used as the training input.
+        odd_reconstructions : Any
+            Odd reconstructions used as the training input. Without a custom `loading`,
+            data should be arrays, str, or pathlib.Path, or a sequence of these.
         even_reconstructions : pathlib.Path, str, numpy.ndarray, or sequence of these
             Even reconstructions paired with `odd_reconstructions` as training
-            targets.
+            targets. Without a custom `loading`, data should be arrays, str, or
+            pathlib.Path, or a sequence of these.
         filtering_mask : pathlib.Path, str, numpy.ndarray, or sequence of these
             Filtering mask for coordinate-based patch filtering, by default None.
         loading : Loading, default=None
@@ -146,15 +147,15 @@ class CryoCAREamist:
 
     def predict(
         self,
-        odd_reconstructions: InputVar,
-        even_reconstructions: InputVar,
+        odd_reconstructions: Any,
+        even_reconstructions: Any,
         tile_size: tuple[int, ...],
         *,
         batch_size: int | None = None,
         tile_overlap: tuple[int, ...] = (64, 64, 64),
         num_workers: int | None = None,
         in_memory: bool | None = None,
-        loading: ReadFuncLoading | ImageStackLoading | None = None,
+        loading: Loading = None,
         checkpoint: str | Path | None = None,
     ) -> OutputType | OutputTypeWithUncertainty:
         """Predict on paired odd and even reconstructions.
@@ -169,11 +170,13 @@ class CryoCAREamist:
 
         Parameters
         ----------
-        odd_reconstructions : pathlib.Path, str, numpy.ndarray, or sequence of these
-            Odd reconstructions to predict on.
-        even_reconstructions : pathlib.Path, str, numpy.ndarray, or sequence of these
+        odd_reconstructions : Any
+            Odd reconstructions to predict on. Without a custom `loading`,
+            data should be arrays, str, or pathlib.Path, or a sequence of these.
+        even_reconstructions : Any
             Even reconstructions paired with `odd_reconstructions`. CryoCARE averages
-            predictions from both reconstructions.
+            predictions from both reconstructions. Without a custom `loading`,
+            data should be arrays, str, or pathlib.Path, or a sequence of these.
         tile_size : tuple of int
             Size of the tiles to use for prediction. Must be divisible by 2**d, where d
             is the depth of the model, by default 8 (depth 3).
@@ -229,8 +232,8 @@ class CryoCAREamist:
 
     def predict_to_disk(
         self,
-        odd_reconstructions: InputVar,
-        even_reconstructions: InputVar,
+        odd_reconstructions: Any,
+        even_reconstructions: Any,
         tile_size: tuple[int, ...],
         *,
         prediction_dir: Path | str = "predictions",
@@ -238,7 +241,7 @@ class CryoCAREamist:
         tile_overlap: tuple[int, ...] = (64, 64, 64),
         num_workers: int | None = None,
         in_memory: bool | None = None,
-        loading: ReadFuncLoading | None = None,
+        loading: Loading = None,
         checkpoint: str | Path | None = None,
         write_type: DataOutputFormat | None = None,
         write_extension: str | None = None,
@@ -249,10 +252,13 @@ class CryoCAREamist:
 
         Parameters
         ----------
-        odd_reconstructions : pathlib.Path, str, numpy.ndarray, or sequence of these
-            Odd reconstructions to predict on.
-        even_reconstructions : pathlib.Path, str, numpy.ndarray, or sequence of these
-            Even reconstructions paired with `odd_reconstructions`.
+        odd_reconstructions : Any
+            Odd reconstructions to predict on. Without a custom `loading`,
+            data should be arrays, str, or pathlib.Path, or a sequence of these.
+        even_reconstructions : Any
+            Even reconstructions paired with `odd_reconstructions`. CryoCARE averages
+            predictions from both reconstructions. Without a custom `loading`,
+            data should be arrays, str, or pathlib.Path, or a sequence of these.
         tile_size : tuple of int
             Size of the tiles to use for prediction. Must be divisible by 2**d, where d
             is the depth of the model, by default 8 (depth 3).
