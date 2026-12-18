@@ -120,3 +120,40 @@ def test_create_tilt_axis_split_datasets():
     val_spec = val_dataset.patch_constructor.patching_strategy.get_patch_spec(0)
     assert train_spec["coords"][1] >= 16
     assert val_spec["coords"][1] + 8 <= 16
+
+
+def test_create_tilt_axis_split_datasets_with_patch_filter():
+    """Test that background patch filtering is compatible with a tilt-axis split."""
+    config = DataConfig(
+        mode="training",
+        data_type="array",
+        axes="SCZYX",
+        patching={"name": "stratified", "patch_size": (8, 8, 8), "seed": 42},
+        normalization={"name": "none"},
+        patch_filter={"name": "max", "threshold": 0.5},
+        batch_size=1,
+    )
+    # foreground in the second half along X, background elsewhere
+    data = np.zeros((1, 1, 32, 32, 32), dtype=np.float32)
+    data[..., 16:] = 1.0
+
+    train_dataset, val_dataset = create_tilt_axis_split_datasets(
+        config=config,
+        data=TrainValSplitData(train_data=[data], n_val_patches=0),
+        loading=None,
+        tilt_axis="Y",
+        validation_fraction=0.25,
+    )
+
+    train_patching = train_dataset.patch_constructor.patching_strategy
+    val_patching = val_dataset.patch_constructor.patching_strategy
+    assert len(train_dataset) > 0
+    assert len(val_dataset) > 0
+    assert all(
+        train_patching.get_patch_spec(i)["coords"][1] >= 8
+        for i in range(train_patching.n_patches)
+    )
+    assert all(
+        val_patching.get_patch_spec(i)["coords"][1] + 8 <= 8
+        for i in range(val_patching.n_patches)
+    )

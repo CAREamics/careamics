@@ -15,6 +15,9 @@ from careamics.references.cryocare import (
 
 from .unet_algorithm_config import UNetBasedAlgorithm
 
+CRYOCARE_LEARNING_RATE = 4e-4
+"""Reference learning rate of cryoCARE."""
+
 
 def _default_cryocare_model() -> UNetConfig:
     """Create the default CryoCARE U-Net configuration.
@@ -95,9 +98,11 @@ class CryoCAREAlgorithm(UNetBasedAlgorithm):
     """The constrained three-dimensional U-Net used by CryoCARE."""
 
     optimizer: OptimizerConfig = Field(
-        default_factory=lambda: OptimizerConfig(name="Adam", parameters={"lr": 4e-4})
+        default_factory=lambda: OptimizerConfig(
+            name="Adam", parameters={"lr": CRYOCARE_LEARNING_RATE}
+        )
     )
-    """Adam optimizer with CryoCARE's reference learning rate."""
+    """Optimizer, Adam with CryoCARE's reference learning rate by default."""
 
     def get_algorithm_friendly_name(self) -> str:
         """Return the friendly algorithm name.

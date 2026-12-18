@@ -1,5 +1,6 @@
 """CryoCARE-specific data configuration."""
 
+import warnings
 from collections.abc import Sequence
 from typing import Any, Literal, Self
 
@@ -139,6 +140,32 @@ class CryoCAREDataConfig(DataConfig[CryoCAREAugs]):
             raise ValueError(
                 "CryoCARE training requires stratified patching, got "
                 f"'{self.patching.name}'."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def warn_target_normalization(self) -> "CryoCAREDataConfig":
+        """Warn if the target is not normalized with the input statistics.
+
+        Even and odd tomograms share the same intensity distribution and cryoCARE
+        normalizes both with the input statistics.
+
+        Returns
+        -------
+        CryoCAREDataConfig
+            Validated CryoCARE data configuration.
+        """
+        target_mode = getattr(self.normalization, "target_mode", None)
+        if (
+            self.mode == Mode.TRAINING
+            and target_mode is not None
+            and target_mode != "same_as_input"
+        ):
+            warnings.warn(
+                f"CryoCARE normalization uses `target_mode='{target_mode}'`. "
+                "CryoCARE normalizes even and odd tomograms with the same "
+                "statistics, consider setting `target_mode='same_as_input'`.",
+                stacklevel=2,
             )
         return self
 
