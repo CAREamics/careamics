@@ -11,10 +11,10 @@ __all__ = [
     "CAREamist",
     "ImageStackLoading",
     "IndependentTargets",
-    "NoiseModelTrainer",
     "ReadFuncLoading",
+    "train_noise_model",
 ]
 
 from .careamist import CAREamist
 from .dataset.factory import ImageStackLoading, IndependentTargets, ReadFuncLoading
-from .noise_model import NoiseModelTrainer
+from .noise_model import train_noise_model

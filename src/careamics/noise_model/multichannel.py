@@ -12,6 +12,7 @@ import torch.nn as nn
 from numpy.typing import NDArray
 
 from careamics.config.noise_model import GaussianMixtureNMConfig, MultiChannelNMConfig
+from careamics.utils.reshape_array import reshape_array, restore_array
 
 from .gaussian_mixture import GaussianMixtureNoiseModel
 
@@ -70,9 +71,9 @@ class MultiChannelNoiseModel(nn.Module):
         """Build a multi-channel noise model from per-channel ``.npz`` files.
 
         Each file is a raw-space Gaussian-mixture noise model saved by
-        ``GaussianMixtureNoiseModel.save`` / ``NoiseModelTrainer.save``. The files are
-        loaded in the given order (one per output channel); when the files carry a
-        ``channel_index``, ordering consistency is validated by
+        ``MultiChannelNoiseModel.save`` or ``GaussianMixtureNoiseModel.save``. The
+        files are loaded in the given order (one per output channel); when the
+        files carry a ``channel_index``, ordering consistency is validated by
         ``MultiChannelNMConfig``.
 
         Parameters
@@ -94,11 +95,7 @@ class MultiChannelNoiseModel(nn.Module):
         if len(paths) == 0:
             raise ValueError("No noise model paths provided.")
         configs = [GaussianMixtureNMConfig.from_npz(Path(p)) for p in paths]
-        return cls.from_config(
-            MultiChannelNMConfig(
-                noise_models=configs, channel_indices=list(range(len(configs)))
-            )
-        )
+        return cls.from_config(MultiChannelNMConfig(noise_models=configs))
 
     @classmethod
     def from_config(cls, config: MultiChannelNMConfig) -> MultiChannelNoiseModel:
@@ -127,8 +124,7 @@ class MultiChannelNoiseModel(nn.Module):
         return MultiChannelNMConfig(
             noise_models=[
                 nm.to_config(channel_index=i) for i, nm in enumerate(self.noise_models)
-            ],
-            channel_indices=list(range(len(self))),
+            ]
         )
 
     def likelihood(self, obs: torch.Tensor, signal: torch.Tensor) -> torch.Tensor:
@@ -171,47 +167,68 @@ class MultiChannelNoiseModel(nn.Module):
             dim=1,
         )
 
-    def sample_observation(self, signal: NDArray) -> NDArray:
+    def sample_observation(self, signal: NDArray, axes: str) -> NDArray:
         """Sample noisy observations from the learned noise models.
-
-        For each channel, samples noisy observations using the corresponding
-        channel's noise model.
 
         Parameters
         ----------
         signal : NDArray
-            Clean signal data in `SC(Z)YX` order, where C matches the number of
-            noise models.
+            Clean signal data, in the order given by `axes`.
+        axes : str
+            Axes describing `signal`, for example `"SCYX"` or `"YXC"`.
 
         Returns
         -------
         NDArray
-            Sampled noisy observation with same shape as input signal.
+            Sampled noisy observation with the same axes order and shape as
+            `signal`.
 
         Raises
         ------
         ValueError
-            If `signal` is not 4D or 5D, or if its number of channels does not
-            match the number of noise models.
+            If the number of channels in `signal` does not match the number of
+            noise models.
         """
-        if signal.ndim not in (4, 5):
+        signal_array = reshape_array(signal, axes)
+        if signal_array.shape[1] != len(self):
             raise ValueError(
-                f"Signal must be 4D (SCYX) or 5D (SCZYX), got {signal.ndim}D"
-            )
-
-        n_channels = signal.shape[1]
-        if n_channels != len(self):
-            raise ValueError(
-                f"Number of channels ({n_channels}) must match number of "
+                f"Number of channels ({signal_array.shape[1]}) must match number of "
                 f"noise models ({len(self)})"
             )
-        return np.stack(
+        samples = np.stack(
             [
-                nm.sample_observation_from_signal(signal[:, i])
+                nm.sample_observation_from_signal(signal_array[:, i])
                 for i, nm in enumerate(self.noise_models)
             ],
             axis=1,
         )
+        return restore_array(samples, axes, signal.shape)
+
+    def save(self, path: str | Path, prefix: str = "noise_model") -> list[Path]:
+        """Save one `.npz` file per channel, named `{prefix}_ch{i}.npz`.
+
+        Each file stores its channel index, so `from_npz` detects files given in
+        the wrong order.
+
+        Parameters
+        ----------
+        path : str | Path
+            Directory to save the files in.
+        prefix : str, default="noise_model"
+            Prefix of the file names.
+
+        Returns
+        -------
+        list[Path]
+            Paths of the saved files, in channel order.
+        """
+        path = Path(path)
+        saved_paths = []
+        for i, nm in enumerate(self.noise_models):
+            filename = f"{prefix}_ch{i}.npz"
+            nm.save(str(path), filename, channel_index=i)
+            saved_paths.append(path / filename)
+        return saved_paths
 
     @property
     def is_normalized(self) -> bool:

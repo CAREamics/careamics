@@ -10,6 +10,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     PlainValidator,
+    field_validator,
     model_validator,
 )
 
@@ -84,6 +85,33 @@ class GaussianMixtureNMConfig(BaseModel):
     """The data channel index this noise model was trained on.
     Used to validate channel ordering when attaching to a multi-channel model."""
 
+    @field_validator("weight")
+    @classmethod
+    def _validate_weight_is_finite(cls, weight: np.ndarray | None) -> np.ndarray | None:
+        """Reject weights that contain NaN or Inf values.
+
+        Parameters
+        ----------
+        weight : np.ndarray | None
+            Weights of the noise model.
+
+        Returns
+        -------
+        np.ndarray | None
+            The validated weights.
+
+        Raises
+        ------
+        ValueError
+            If `weight` contains NaN or Inf values.
+        """
+        if weight is not None and not np.isfinite(weight).all():
+            raise ValueError(
+                "Noise model weights contain NaN or Inf values. The noise model "
+                "training did not converge."
+            )
+        return weight
+
     @classmethod
     def from_npz(cls, path: Union[str, Path]) -> "GaussianMixtureNMConfig":
         """Load a trained Gaussian mixture noise model from a `.npz` file.
@@ -130,48 +158,32 @@ class GaussianMixtureNMConfig(BaseModel):
 class MultiChannelNMConfig(BaseModel):
     """Noise Model config aggregating noise models for single output channels.
 
-    When `channel_indices` is provided it must agree with the `channel_index`
-    stored on each contained `GaussianMixtureNMConfig` (when that field is set),
-    and its length must equal the number of noise models.  This enables
-    detecting channel-order swaps before training.
+    `noise_models[i]` is the noise model of output channel `i`.
     """
 
     model_config = ConfigDict(validate_assignment=True)
     noise_models: list[GaussianMixtureNMConfig]
     """List of noise models, one for each target channel."""
 
-    channel_indices: list[int] | None = None
-    """Ordered list of data channel indices, noise_models[i] was trained on
-    channel channel_indices[i].  When None the natural list order is assumed."""
-
     @model_validator(mode="after")
     def _validate_channel_order(self) -> Self:
-        """Validate length/content and consistency of ``channel_indices``.
+        """Validate that each stored `channel_index` matches its position.
 
         Returns
         -------
         Self
             Validated model instance.
+
+        Raises
+        ------
+        ValueError
+            If a noise model stores a `channel_index` that differs from its
+            position in `noise_models`.
         """
-        if self.channel_indices is not None:
-            if len(self.channel_indices) != len(self.noise_models):
+        for pos, nm in enumerate(self.noise_models):
+            if nm.channel_index is not None and nm.channel_index != pos:
                 raise ValueError(
-                    f"channel_indices length ({len(self.channel_indices)}) must "
-                    f"match the number of noise models ({len(self.noise_models)})."
-                )
-            for pos, (ci, nm) in enumerate(
-                zip(self.channel_indices, self.noise_models, strict=True)
-            ):
-                if nm.channel_index is not None and nm.channel_index != ci:
-                    raise ValueError(
-                        f"Noise model at position {pos} has channel_index="
-                        f"{nm.channel_index} but channel_indices[{pos}]={ci}. "
-                        "Channel order mismatch detected."
-                    )
-            expected = list(range(len(self.noise_models)))
-            if sorted(self.channel_indices) != expected:
-                raise ValueError(
-                    f"channel_indices must be a permutation of {expected}, "
-                    f"got {self.channel_indices}."
+                    f"Noise model at position {pos} has channel_index="
+                    f"{nm.channel_index}. Channel order mismatch detected."
                 )
         return self
