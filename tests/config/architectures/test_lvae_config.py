@@ -105,8 +105,10 @@ def test_parameters_wrong_values_by_assigment():
 
 
 def test_get_num_channels():
-    """Channel getters return a single input channel and `output_channels`."""
-    config = LVAEConfig(architecture="LVAE", output_channels=3)
+    """Channel getters return `in_channels` and `output_channels`."""
+    config = LVAEConfig(
+        architecture="LVAE", in_channels=2, multiscale_count=1, output_channels=3
+    )
 
-    assert config.get_num_input_channels() == 1
+    assert config.get_num_input_channels() == 2
     assert config.get_num_output_channels() == 3

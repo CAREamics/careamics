@@ -1,4 +1,6 @@
 # TODO - revisit: tests do not follow the new test organization and style
+from contextlib import nullcontext as does_not_raise
+
 import pytest
 
 from careamics.config.algorithms import HDNAlgorithm
@@ -35,10 +37,22 @@ def test_no_multiscale(minimum_algorithm_hdn: dict):
         HDNAlgorithm(**minimum_algorithm_hdn)
 
 
-def test_single_output_channel(minimum_algorithm_hdn: dict):
-    """Test that more than one output channel is rejected."""
-    minimum_algorithm_hdn["model"]["output_channels"] = 2
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    "in_channels, output_channels, exp_error",
+    [
+        (1, 1, does_not_raise()),
+        (2, 2, does_not_raise()),
+        (1, 2, pytest.raises(ValueError, match="same number of input and output")),
+        (2, 1, pytest.raises(ValueError, match="same number of input and output")),
+    ],
+)
+def test_matching_in_out_channels(
+    minimum_algorithm_hdn: dict, in_channels, output_channels, exp_error
+):
+    """Test that the number of input and output channels must match."""
+    minimum_algorithm_hdn["model"]["in_channels"] = in_channels
+    minimum_algorithm_hdn["model"]["output_channels"] = output_channels
+    with exp_error:
         HDNAlgorithm(**minimum_algorithm_hdn)
 
 

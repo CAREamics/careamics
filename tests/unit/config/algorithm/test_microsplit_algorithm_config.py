@@ -1,4 +1,5 @@
-# TODO - revisit: tests do not follow the new test organization and style
+from contextlib import nullcontext as does_not_raise
+
 import pytest
 
 from careamics.config.algorithms import MicroSplitAlgorithm
@@ -110,3 +111,17 @@ def test_predict_logvar_required_for_musplit():
             ),
             model=LVAEConfig(architecture="LVAE", predict_logvar=False),
         )
+
+
+@pytest.mark.parametrize(
+    "in_channels, exp_error",
+    [
+        (1, does_not_raise()),
+        (2, pytest.raises(ValueError, match="input channels")),
+    ],
+)
+def test_model_with_single_input_channel(in_channels, exp_error):
+    """Test that MicroSplit models must have a single input channel."""
+    model = LVAEConfig(architecture="LVAE", in_channels=in_channels)
+    with exp_error:
+        MicroSplitAlgorithm(model=model)

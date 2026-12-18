@@ -481,8 +481,8 @@ class DataConfig(BaseModel, Generic[AugmentationT]):
     will be ignored if separate validation data is specified for training."""
 
     channels: Sequence[int] | None = Field(default=None)
-    """Channels to use from the data. If `None`, all channels are used. Note that it is
-    applied to both inputs and targets."""
+    """Channels to use from the input data. If `None`, all channels are used. Targets
+    are always loaded with all their channels."""
 
     patch_filter: PatchFilterConfig | None = Field(default=None, discriminator="name")
     """Patch filter to apply when using random patching. Only available if

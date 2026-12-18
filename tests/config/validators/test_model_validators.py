@@ -1,6 +1,8 @@
+from contextlib import nullcontext as does_not_raise
+
 import pytest
 
-from careamics.config.architectures import UNetConfig
+from careamics.config.architectures import LVAEConfig, UNetConfig
 from careamics.config.validators import (
     model_matching_in_out_channels,
     model_no_c_ind_for_mismatching_channels,
@@ -51,6 +53,22 @@ def test_model_matching_in_out_channels():
     )
     with pytest.raises(ValueError):
         model_matching_in_out_channels(model)
+
+
+@pytest.mark.parametrize(
+    "in_channels, output_channels, exp_error",
+    [
+        (2, 2, does_not_raise()),
+        (1, 2, pytest.raises(ValueError, match="same number of input and output")),
+    ],
+)
+def test_model_matching_in_out_channels_lvae(in_channels, output_channels, exp_error):
+    """Test the validation of LVAE models with matching in and out channels."""
+    model = LVAEConfig(
+        architecture="LVAE", in_channels=in_channels, output_channels=output_channels
+    )
+    with exp_error:
+        assert model_matching_in_out_channels(model) == model
 
 
 def test_model_no_c_ind_for_mismatching_channels():

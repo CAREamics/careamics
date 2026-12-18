@@ -17,6 +17,7 @@ from careamics.config.validators import (
     lvae_depth_valid,
     lvae_multiscale_count_valid,
     lvae_spatial_shape_valid,
+    model_with_single_input_channel,
     predict_logvar_consistent,
 )
 from careamics.references.msplit import (
@@ -44,6 +45,7 @@ class MicroSplitAlgorithm(BaseModel):
         AfterValidator(lvae_multiscale_count_valid),
         AfterValidator(lvae_spatial_shape_valid),
         AfterValidator(lvae_depth_valid),
+        AfterValidator(model_with_single_input_channel),
     ]
 
     optimizer: OptimizerConfig = OptimizerConfig()

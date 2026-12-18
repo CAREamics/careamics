@@ -66,6 +66,43 @@ def validate_input_channels(
         )
 
 
+def resolve_n_channels(
+    axes: str,
+    channels: Sequence[int] | None,
+    n_channels: int | None,
+) -> int:
+    """Validate channel dimensions and resolve the model channel count.
+
+    Parameters
+    ----------
+    axes : str
+        Axes of the data (e.g. SYX).
+    channels : Sequence[int] | None
+        List of channels to use. If `None`, all channels are used.
+    n_channels : int | None
+        Number of channels (in and out). If `channels` is specified, then the number
+        of channels is inferred from its length and this parameter is ignored.
+
+    Returns
+    -------
+    int
+        Number of channels (in and out) to use for the model.
+    """
+    validate_input_channels(
+        axes=axes, channels=channels, n_channels=n_channels, attr_name="n_channels"
+    )
+
+    if n_channels is None and channels is None:
+        resolved_n_channels = 1
+    elif n_channels is not None:
+        resolved_n_channels = n_channels
+    else:
+        assert channels is not None
+        resolved_n_channels = len(channels)
+
+    return resolved_n_channels
+
+
 def assemble_augmentations(
     augmentations: Sequence[Literal["x_flip", "y_flip", "rotate_90"]] | None,
     seed: int | None = None,

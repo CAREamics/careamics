@@ -43,7 +43,7 @@ def add_args_config_hdn(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--n_val_patches", type=int, default=None)
     parser.add_argument("--use_noise_model", action="store_true", default=None)
     parser.add_argument("--supervised", action="store_true", default=None)
-    parser.add_argument("--channels", nargs="+", type=int, default=None)
+    parser.add_argument("--n_channels", type=int, default=None)
     parser.add_argument("--seed", type=int, default=None)
 
 
@@ -69,7 +69,7 @@ def create_config_hdn(args: argparse.Namespace) -> None:
                 "n_val_patches": args.n_val_patches,
                 "use_noise_model": args.use_noise_model,
                 "supervised": args.supervised,
-                "channels": args.channels,
+                "n_channels": args.n_channels,
                 "seed": args.seed,
             }
         ),

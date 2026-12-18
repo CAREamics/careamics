@@ -86,17 +86,52 @@ class TestHDNConfig:
         assert config.algorithm_config.optimizer.name == "Adamax"
         assert config.algorithm_config.optimizer.parameters == {"lr": 3e-4}
 
-    def test_output_channels_must_be_one(self):
-        """Test that HDN has a single output channel."""
+    @pytest.mark.parametrize(
+        "axes, n_channels, channels, expected",
+        [
+            ("YX", None, None, 1),
+            ("CYX", 3, None, 3),
+            ("CYX", None, [0, 2], 2),
+        ],
+    )
+    def test_model_channels(self, axes, n_channels, channels, expected):
+        """Test that the model channels are set from `n_channels` or `channels`."""
         config = create_advanced_hdn_config(
             experiment_name="test",
             data_type="array",
-            axes="YX",
+            axes=axes,
             patch_size=[64, 64],
             batch_size=8,
-            model_params={"output_channels": 2},
+            n_channels=n_channels,
+            channels=channels,
+            model_params={"in_channels": 5, "output_channels": 5},
         )
-        assert config.algorithm_config.model.output_channels == 1
+        assert config.algorithm_config.model.in_channels == expected
+        assert config.algorithm_config.model.output_channels == expected
+
+    def test_simple_config_n_channels(self):
+        """Test that the simple factory sets the model channels from `n_channels`."""
+        config = create_hdn_config(
+            experiment_name="test",
+            data_type="array",
+            axes="SCYX",
+            patch_size=[64, 64],
+            batch_size=8,
+            n_channels=2,
+        )
+        assert config.algorithm_config.model.in_channels == 2
+        assert config.algorithm_config.model.output_channels == 2
+
+    def test_channel_axis_requires_n_channels(self):
+        """Test that a channel axis requires `n_channels` or `channels`."""
+        with pytest.raises(ValueError, match="must be specified"):
+            create_hdn_config(
+                experiment_name="test",
+                data_type="array",
+                axes="SCYX",
+                patch_size=[64, 64],
+                batch_size=8,
+            )
 
     def test_no_aug(self):
         """Test no augmentation."""

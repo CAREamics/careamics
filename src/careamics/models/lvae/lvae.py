@@ -32,6 +32,8 @@ class LVAE(nn.Module):
     ----------
     input_shape : Sequence[int]
         The spatial shape of the input patch, (Z, Y, X) for 3D data or (Y, X) for 2D.
+    in_channels : int
+        The number of input channels.
     output_channels : int
         The number of output channels.
     multiscale_count : int
@@ -67,6 +69,8 @@ class LVAE(nn.Module):
 
     Raises
     ------
+    ValueError
+        If `in_channels` is greater than 1 and `multiscale_count` is greater than 1.
     NotImplementedError
         If only 2D convolutions are supported.
     """
@@ -74,6 +78,7 @@ class LVAE(nn.Module):
     def __init__(
         self,
         input_shape: Sequence[int],
+        in_channels: int,
         output_channels: int,
         multiscale_count: int,
         z_dims: list[int],
@@ -96,6 +101,8 @@ class LVAE(nn.Module):
         ----------
         input_shape : Sequence[int]
             The spatial shape of the input patch, (Z, Y, X) for 3D or (Y, X) for 2D.
+        in_channels : int
+            The number of input channels.
         output_channels : int
             The number of output channels.
         multiscale_count : int
@@ -129,13 +136,27 @@ class LVAE(nn.Module):
             Whether to scale the inference parameters of the i-th top-down layer
             for depth stabilization. Only applied when `z_dims` holds more than
             4 entries.
+
+        Raises
+        ------
+        ValueError
+            If `in_channels` is greater than 1 and `multiscale_count` is greater
+            than 1.
         """
         super().__init__()
+
+        # incompatible parameters (both using channel dimension in input)
+        if in_channels > 1 and multiscale_count > 1:
+            raise ValueError(
+                f"Multiscale processing (`multiscale_count={multiscale_count}`) "
+                f"requires a single input channel (got `in_channels={in_channels}`)."
+            )
 
         # -------------------------------------------------------
         # Customizable attributes
         self.image_size = input_shape
         """Input image size. (Z, Y, X) or (Y, X) if the data is 2D."""
+        self.in_channels = in_channels
         self.target_ch = output_channels
         self.encoder_conv_strides = encoder_conv_strides
         self.decoder_conv_strides = decoder_conv_strides
@@ -176,7 +197,6 @@ class LVAE(nn.Module):
 
         # -------------------------------------------------------
         # Data attributes
-        self.color_ch = 1  # TODO for now we only support 1 channel
         self.normalized_input = True
         # -------------------------------------------------------
 
@@ -280,7 +300,7 @@ class LVAE(nn.Module):
         # From what I got from Ashesh, Z should not be touched in any case.
         nonlin = get_activation(self.nonlin)
         conv_block = self.encoder_conv_op(
-            in_channels=self.color_ch,
+            in_channels=self.in_channels,
             out_channels=self.n_filters,
             kernel_size=self.encoder_first_conv_kernel,
             padding=self.encoder_first_conv_kernel // 2,
@@ -520,7 +540,7 @@ class LVAE(nn.Module):
         for _ in range(1, self._multiscale_count):
             first_bottom_up = nn.Sequential(
                 self.encoder_conv_op(
-                    in_channels=self.color_ch,
+                    in_channels=self.in_channels,
                     out_channels=self.n_filters,
                     kernel_size=5,
                     padding="same",
