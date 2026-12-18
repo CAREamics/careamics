@@ -192,3 +192,8 @@ class ZarrImageStack:
         patch_data = reshape_patch(patch_data, self._original_axes)
         patch = pad_patch(coords, patch_size, self.data_shape, patch_data)
         return patch
+
+    def load(self) -> None:
+        """Load the entire image stack into memory."""
+        if isinstance(self._array, zarr.Array):
+            _ = self._array[:]

@@ -159,6 +159,14 @@ class InMemoryImageStack:
             return 0.0
         return self._data.nbytes / (1024**2)
 
+    def load(self):
+        """Load the data into memory.
+
+        This is just a placeholder for compatibility with the protocol
+        (In-memory stacks already have the data loaded).
+        """
+        pass
+
     @classmethod
     def from_array(cls, data: NDArray, axes: str) -> Self:
         """Construct an in-memory stack from an array.
