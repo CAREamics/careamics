@@ -156,7 +156,6 @@ def create_microsplit_dataset(
 
     image_stack_loader = select_image_stack_loader(
         data_type=SupportedData(config.data_type),
-        in_memory=config.in_memory,
         loading=loading,
     )
     patch_extractor_type = select_patch_extractor_type(
@@ -340,7 +339,6 @@ def create_microsplit_pred_dataset(
 
     image_stack_loader = select_image_stack_loader(
         data_type=SupportedData(config.data_type),
-        in_memory=config.in_memory,
         loading=loading,
     )
     patch_extractor_type = select_patch_extractor_type(

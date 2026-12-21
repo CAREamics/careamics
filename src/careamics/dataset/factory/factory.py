@@ -19,7 +19,6 @@ from careamics.dataset.image_stack_loader import (
     load_arrays,
     load_custom_file,
     load_czis,
-    load_iter_tiff,
     load_mrcs,
     load_tiffs,
     load_zarrs,
@@ -138,7 +137,6 @@ def create_dataset(
     """
     image_stack_loader = select_image_stack_loader(
         data_type=SupportedData(config.data_type),
-        in_memory=config.in_memory,
         loading=loading,
     )
     patch_extractor_type = select_patch_extractor_type(
@@ -215,7 +213,6 @@ def create_train_dataset(
     # init dataset components
     image_stack_loader = select_image_stack_loader(
         data_type=SupportedData(config.data_type),
-        in_memory=config.in_memory,
         loading=loading,
     )
     patch_extractor_type = select_patch_extractor_type(
@@ -588,7 +585,6 @@ def select_patch_extractor_type(
 
 def select_image_stack_loader(
     data_type: SupportedData,
-    in_memory: bool,
     loading: ReadFuncLoading | ImageStackLoading | None = None,
 ) -> ImageStackLoader[..., ImageStack]:
     """Select image stack loader function for the given data type and loading options.
@@ -597,8 +593,6 @@ def select_image_stack_loader(
     ----------
     data_type : SupportedData
         The type of data (array, tiff, zarr, czi, custom).
-    in_memory : bool
-        Whether to load full data into memory (True) or use lazy loading.
     loading : ReadFuncLoading or ImageStackLoading or None, optional
         Custom loading spec, required when data_type is custom.
 
@@ -611,10 +605,7 @@ def select_image_stack_loader(
         case SupportedData.ARRAY:
             return load_arrays
         case SupportedData.TIFF:
-            if in_memory:
-                return load_tiffs
-            else:
-                return load_iter_tiff
+            return load_tiffs
         case SupportedData.CUSTOM:
             match loading:
                 case ReadFuncLoading(read_func, read_kwargs):
@@ -632,13 +623,10 @@ def select_image_stack_loader(
                         "custom image stack loader must be provided."
                     )
         case SupportedData.ZARR:
-            # TODO: in_memory or not
             return load_zarrs
         case SupportedData.MRC:
-            # TODO: in_memory or not
             return load_mrcs
         case SupportedData.CZI:
-            # TODO: in_memory or not
             return load_czis
         case _:
             raise NotImplementedError(
