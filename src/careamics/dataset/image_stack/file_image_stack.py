@@ -164,8 +164,9 @@ class FileImageStack:
 
     def load(self):
         """Load the data stored in a file."""
-        data = self.read_func(self.source)
-        self._data = reshape_array(data, self.axes).astype(np.float32, copy=False)
+        if self._data is None:
+            data = self.read_func(self.source)
+            self._data = reshape_array(data, self.axes).astype(np.float32, copy=False)
 
     # TODO: maybe this should be called something else
     def close(self):
