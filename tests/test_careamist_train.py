@@ -9,6 +9,9 @@ import tifffile
 
 from careamics.careamist import CAREamist
 from careamics.config.factories.care_n2n_factory import create_advanced_care_config
+from careamics.config.factories.cryocare_factory import (
+    create_advanced_cryocare_config,
+)
 from careamics.config.factories.hdn_factory import create_hdn_config
 from careamics.config.factories.microsplit_factory import (
     create_advanced_microsplit_config,
@@ -98,6 +101,31 @@ def test_train_error_no_target_data(tmp_path: Path):
             train_data=train_array,
             train_data_target=train_target_array,
             val_data=val_array,
+        )
+
+
+@pytest.mark.parametrize("with_val_target", [True, False])
+def test_train_cryocare_rejects_validation_data(tmp_path: Path, with_val_target: bool):
+    """Test that CryoCARE rejects validation data."""
+    even = random_array((32, 64, 32))
+    odd = random_array((32, 64, 32), seed=1)
+    config = create_advanced_cryocare_config(
+        experiment_name="test",
+        data_type="array",
+        axes="ZYX",
+        patch_size=(16, 16, 16),
+        batch_size=2,
+        num_epochs=1,
+        tilt_axis="Y",
+    )
+    careamist = CAREamist(config=config, work_dir=tmp_path)
+
+    with pytest.raises(ValueError, match="CryoCARE does not accept validation data"):
+        careamist.train(
+            train_data=even,
+            train_data_target=odd,
+            val_data=even,
+            val_data_target=odd if with_val_target else None,
         )
 
 

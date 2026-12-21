@@ -20,12 +20,12 @@ CRYOCARE_LEARNING_RATE = 4e-4
 
 
 def _default_cryocare_model() -> UNetConfig:
-    """Create the default CryoCARE U-Net configuration.
+    """Create the default cryoCARE U-Net configuration.
 
     Returns
     -------
     UNetConfig
-        Default three-dimensional U-Net configuration for CryoCARE.
+        Default three-dimensional U-Net configuration for cryoCARE.
     """
     return UNetConfig(
         architecture="UNet",
@@ -43,7 +43,7 @@ def _default_cryocare_model() -> UNetConfig:
 
 
 def _model_with_cryocare_constraints(model: UNetConfig) -> UNetConfig:
-    """Validate the U-Net constraints required by CryoCARE.
+    """Validate the U-Net constraints required by cryoCARE.
 
     Parameters
     ----------
@@ -90,12 +90,12 @@ class CryoCAREAlgorithm(UNetBasedAlgorithm):
     """CryoCARE algorithm name."""
 
     loss: Literal["mse"] = "mse"
-    """Loss used by CryoCARE."""
+    """Loss used by cryoCARE."""
 
     model: Annotated[UNetConfig, AfterValidator(_model_with_cryocare_constraints)] = (
         Field(default_factory=_default_cryocare_model)
     )
-    """The constrained three-dimensional U-Net used by CryoCARE."""
+    """The constrained three-dimensional U-Net used by cryoCARE."""
 
     optimizer: OptimizerConfig = Field(
         default_factory=lambda: OptimizerConfig(
@@ -143,7 +143,7 @@ class CryoCAREAlgorithm(UNetBasedAlgorithm):
         return CRYOCARE_REF.text + " doi: " + str(CRYOCARE_REF.doi)
 
     def get_algorithm_citations(self) -> list[CiteEntry]:
-        """Return citation entries for CryoCARE.
+        """Return citation entries for cryoCARE.
 
         Returns
         -------
@@ -164,11 +164,14 @@ class CryoCAREAlgorithm(UNetBasedAlgorithm):
 
     @classmethod
     def is_supervised(cls) -> bool:
-        """Return whether CryoCARE uses paired targets during training.
+        """Return whether cryoCARE uses paired targets during training.
+
+        CryoCARE generates validation data from the training data and therefore should
+        reject users passing validation.
 
         Returns
         -------
         bool
             Whether the algorithm is supervised.
         """
-        return True
+        return False

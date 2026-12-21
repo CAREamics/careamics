@@ -644,7 +644,8 @@ class CAREamist:
             holding one source per target channel.
         val_data : pathlib.Path, str, numpy.ndarray, or sequence of these, optional
             Validation data. If not provided, `data_config.n_val_patches` patches will
-            selected from the training data for validation.
+            selected from the training data for validation. Not accepted by cryoCARE,
+            which selects validation patches along the tilt axis in the training data.
         val_data_target : pathlib.Path, str, numpy.ndarray, or sequence of these
             Validation target data, by default None. For MicroSplit without
             `val_data`, either multiplexed target channels or `IndependentTargets`

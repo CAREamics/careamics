@@ -396,8 +396,7 @@ class Configuration(BaseModel, Generic[AlgorithmConfig, DataConfigT]):
         """
         Whether the algorithm is supervised.
 
-        This is true for CARE and N2N, and false for N2V. This is used to determine
-        whether a target is required for training.
+        Used to determine whether a target is required for training.
 
         Returns
         -------
