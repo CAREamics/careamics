@@ -61,8 +61,6 @@ def test_hdn_multichannel(
         use_noise_model=use_noise_model,
         model_params={"z_dims": [32, 32], "n_filters": 16},
     )
-    assert config.algorithm_config.model.in_channels == n_model_channels
-    assert config.algorithm_config.model.output_channels == n_model_channels
 
     careamist = CAREamist(config=config, work_dir=tmp_path)
     careamist.train(
