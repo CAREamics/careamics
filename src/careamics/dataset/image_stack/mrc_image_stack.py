@@ -211,12 +211,19 @@ class MrcImageStack:
             This method opens the map in place.
         """
         if self._mrc is None:
-            # TODO: loading the file directly into memory, if the size is small enough
-            self._mrc = mrcfile.mmap(
-                self._source,
-                mode="r",
-                permissive=True,
-            )
+            try:
+                self._mrc = mrcfile.open(
+                    self._source,
+                    mode="r",
+                    permissive=True,
+                )
+            except MemoryError:
+                print("MemoryError: falling back to memory-mapped mode.")
+                self._mrc = mrcfile.mmap(
+                    self._source,
+                    mode="r",
+                    permissive=True,
+                )
 
     # TODO currently no mechanism to close the images
     # - make sure it is compatible with num_workers>0
