@@ -149,7 +149,7 @@ class MaxPatchFilter(PatchFilter):
         """
         if image.ndim == 3:
             # take the middle z slice if not specified
-            z_idx == image.shape[0] // 2 if z_idx is None else z_idx
+            z_idx = image.shape[0] // 2 if z_idx is None else z_idx
             image = image[z_idx]
             filter_map = filter_map[z_idx]
 
@@ -192,9 +192,7 @@ class MaxPatchFilter(PatchFilter):
             patch_filt = maximum_filter(patch.squeeze(0), patch_size)
             total_pixels = patch.size
             # we want to the maximum value that meets the coverage requirements
-            unique_values, counts = np.unique(
-                patch_filt, return_counts=True, sorted=True
-            )
+            unique_values, counts = np.unique(patch_filt, return_counts=True)
             # reverse order of counts (now ordered by largest to smallest filter value)
             valid = np.where(np.cumsum(counts[::-1]) / total_pixels >= coverage)[0]
             # now we find the first value which has more counts than the coverage ratio
