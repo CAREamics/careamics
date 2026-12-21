@@ -32,7 +32,6 @@ from .factory import (
     TrainValData,
     init_patch_extractor,
     select_image_stack_loader,
-    select_patch_extractor_type,
 )
 from .filter_bg import filter_background
 
@@ -158,9 +157,6 @@ def create_microsplit_dataset(
         data_type=SupportedData(config.data_type),
         loading=loading,
     )
-    patch_extractor_type = select_patch_extractor_type(
-        data_type=SupportedData(config.data_type), in_memory=config.in_memory
-    )
     rng = rng if rng is not None else np.random.default_rng(config.seed)
     target_axes = config.target_axes or config.axes
 
@@ -174,7 +170,7 @@ def create_microsplit_dataset(
     match data:
         case MultiChannelTarget(target_data):
             target_extractor = init_patch_extractor(
-                patch_extractor_type, image_stack_loader, target_data, target_axes
+                image_stack_loader, target_data, target_axes
             )
             patching_strategy = create_patching(
                 target_extractor.shapes, config.patching
@@ -211,9 +207,7 @@ def create_microsplit_dataset(
                     "At least two target channel sources must be provided."
                 )
             target_extractors = [
-                init_patch_extractor(
-                    patch_extractor_type, image_stack_loader, source, target_axes
-                )
+                init_patch_extractor(image_stack_loader, source, target_axes)
                 for source in target_channel_data
             ]
             patching_strategies = [
@@ -242,7 +236,7 @@ def create_microsplit_dataset(
                 "paired-input-target mode",
             )
             input_extractor = init_patch_extractor(
-                patch_extractor_type, image_stack_loader, input_data, config.axes
+                image_stack_loader, input_data, config.axes
             )
             if any(shape[1] != 1 for shape in input_extractor.shapes):
                 raise ValueError(
@@ -254,7 +248,7 @@ def create_microsplit_dataset(
                     f"data configuration."
                 )
             target_extractor = init_patch_extractor(
-                patch_extractor_type, image_stack_loader, target_data, target_axes
+                image_stack_loader, target_data, target_axes
             )
             patching_strategy = create_patching(input_extractor.shapes, config.patching)
             if config.patch_filter is not None:
@@ -341,12 +335,7 @@ def create_microsplit_pred_dataset(
         data_type=SupportedData(config.data_type),
         loading=loading,
     )
-    patch_extractor_type = select_patch_extractor_type(
-        data_type=SupportedData(config.data_type), in_memory=config.in_memory
-    )
-    input_extractor = init_patch_extractor(
-        patch_extractor_type, image_stack_loader, input_data, config.axes
-    )
+    input_extractor = init_patch_extractor(image_stack_loader, input_data, config.axes)
     patching_strategy = create_patching(input_extractor.shapes, config.patching)
 
     patch_constructor = PredMsPatchConstr(

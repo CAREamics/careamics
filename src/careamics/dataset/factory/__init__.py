@@ -22,7 +22,6 @@ __all__ = [
     "create_val_split_datasets",
     "init_patch_extractor",
     "select_image_stack_loader",
-    "select_patch_extractor_type",
 ]
 
 from .factory import (
@@ -40,7 +39,6 @@ from .factory import (
     create_val_split_datasets,
     init_patch_extractor,
     select_image_stack_loader,
-    select_patch_extractor_type,
 )
 from .microsplit_factory import (
     IndependentTargets,
