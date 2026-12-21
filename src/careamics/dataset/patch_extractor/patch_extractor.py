@@ -5,7 +5,7 @@ from typing import Any, Generic
 
 from numpy.typing import NDArray
 
-from careamics.dataset.image_stack import GenericImageStack
+from careamics.dataset.image_stack import FileImageStack, GenericImageStack
 
 
 class PatchExtractor(Generic[GenericImageStack]):
@@ -30,6 +30,7 @@ class PatchExtractor(Generic[GenericImageStack]):
             Image stacks to extract patches from.
         """
         self.image_stacks: list[GenericImageStack] = list(image_stacks)
+        self._prev_data_idx: int = 0
 
         # check all image stacks have the same number of dimensions
         # check all image stacks have the same number of channels
@@ -114,6 +115,16 @@ class PatchExtractor(Generic[GenericImageStack]):
         numpy.ndarray
             The extracted patch.
         """
+        # free up the memory by closing the previously loaded image stack
+        # TODO: in case of enough memory to load all,
+        # we could skip closing the previous image stack.
+        if (
+            isinstance(self.image_stacks[data_idx], FileImageStack)
+            and self._prev_data_idx != data_idx
+        ):
+            self.image_stacks[self._prev_data_idx].close()  # type: ignore
+            self._prev_data_idx = data_idx
+
         return self.image_stacks[data_idx].extract_patch(
             sample_idx=sample_idx,
             channels=channels,

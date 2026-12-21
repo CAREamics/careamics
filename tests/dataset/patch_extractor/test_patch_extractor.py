@@ -4,14 +4,13 @@ import numpy as np
 import tifffile
 
 from careamics.dataset.image_stack import FileImageStack
-from careamics.dataset.patch_extractor.limit_file_extractor import (
-    LimitFilesPatchExtractor,
-)
+from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.dataset.patching import RandomPatching
 
 
-def test_files_limited(tmp_path: Path):
-    """Test that `LimitFilesPatchExtractor` never has more than two files loaded."""
+def test_patch_extractor(tmp_path: Path):
+    """Test that `PatchExtractor` on `FileImageStack`, and make sure
+    it never has more than one file loaded."""
 
     rng = np.random.default_rng(42)
 
@@ -24,7 +23,7 @@ def test_files_limited(tmp_path: Path):
 
     # set up patch extractor
     image_stacks = [FileImageStack.from_tiff(path, axes="YX") for path in paths]
-    patch_extractor = LimitFilesPatchExtractor(image_stacks)
+    patch_extractor = PatchExtractor(image_stacks)
 
     # using random patching
     patching = RandomPatching(

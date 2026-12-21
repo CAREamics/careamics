@@ -115,10 +115,13 @@ class FileImageStack:
             A patch of the image data from a particular sample with dimensions C(Z)YX.
         """
         if self._data is None:
-            raise ValueError(
-                "Cannot extract patch because data has not been loaded from "
-                f"'{self.source}', the `load` method must be called first."
-            )
+            try:
+                self.load()
+            except Exception as e:
+                raise ValueError(
+                    "Cannot extract patch because data has not been loaded from "
+                    f"'{self.source}', the `load` method has failed."
+                ) from e
 
         if (coord_dims := len(coords)) != (patch_dims := len(patch_size)):
             raise ValueError(
@@ -137,6 +140,9 @@ class FileImageStack:
                         f"parameter in the configuration for erroneous channel "
                         f"indices."
                     )
+
+        if self._data is None:
+            raise ValueError("Data must be loaded before extracting a patch.")
 
         patch_data = self._data[
             (

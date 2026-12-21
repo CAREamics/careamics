@@ -12,9 +12,7 @@ from careamics.dataset.dataset import CareamicsDataset
 from careamics.dataset.factory import PredData, TrainValData, TrainValSplitData
 from careamics.dataset.image_stack import FileImageStack
 from careamics.dataset.patch_constructor import BasicPatchConstr
-from careamics.dataset.patch_extractor.limit_file_extractor import (
-    LimitFilesPatchExtractor,
-)
+from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.lightning.data.data_module import (
     CareamicsDataModule,
     _validate_data,
@@ -88,9 +86,7 @@ def test_not_in_mem_tiff(tmp_path: Path):
         assert isinstance(dataloader.sampler, GroupedIndexSampler)
         dataset = cast(CareamicsDataset, dataloader.dataset)
         assert isinstance(dataset.patch_constructor, BasicPatchConstr)
-        assert isinstance(
-            dataset.patch_constructor.input_extractor, LimitFilesPatchExtractor
-        )
+        assert isinstance(dataset.patch_constructor.input_extractor, PatchExtractor)
         # to make sure load and closed will be called only once for each FileImageStack
         for _ in dataloader:
             pass
