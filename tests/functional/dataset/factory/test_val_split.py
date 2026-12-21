@@ -8,7 +8,6 @@ from careamics.config.data.data_config import DataConfig
 from careamics.dataset.factory import (
     TrainValSplitData,
     create_tilt_axis_split_datasets,
-    create_val_split_datasets,
 )
 from careamics.dataset.factory.val_split import create_tilt_axis_split, create_val_split
 from careamics.dataset.patching import (
@@ -127,7 +126,7 @@ def test_create_tilt_axis_split_datasets():
 
 
 def test_create_tilt_axis_split_datasets_with_patch_filter():
-    """Test that validation patches are drawn from the foreground of the slab."""
+    """Test that background patch filtering is compatible with a tilt-axis split."""
     config = DataConfig(
         mode="training",
         data_type="array",
@@ -160,12 +159,6 @@ def test_create_tilt_axis_split_datasets_with_patch_filter():
     )
     assert all(
         val_patching.get_patch_spec(i)["coords"][1] + 8 <= 8
-        for i in range(val_patching.n_patches)
-    )
-    # the slab holds 8 foreground and 8 background patches
-    assert val_patching.n_patches == 4
-    assert all(
-        val_patching.get_patch_spec(i)["coords"][2] >= 16
         for i in range(val_patching.n_patches)
     )
 
@@ -215,153 +208,3 @@ def test_tilt_axis_split_warns_when_slab_too_small():
             patching, "Z", 0.1, n_val_patches=20, rng=np.random.default_rng(42)
         )
     assert val.n_patches == 4
-
-
-@pytest.mark.parametrize("n_val_patches,n_background", [(6, 0), (8, 0), (11, 3)])
-def test_tilt_axis_split_prefers_foreground(n_val_patches: int, n_background: int):
-    """Only draw background patches when there are not enough foreground patches."""
-    patching = StratifiedPatching([(1, 1, 32, 32, 32)], (8, 8, 8), seed=42)
-
-    def is_background(spec) -> bool:
-        return spec["coords"][2] < 16
-
-    _, val = create_tilt_axis_split(
-        patching,
-        "Y",
-        1 / 32,  # rounded to one patch row: 4 x 4 = 16 candidates
-        n_val_patches=n_val_patches,
-        rng=np.random.default_rng(42),
-        is_background=is_background,
-    )
-
-    val_coords = _val_coords(val)
-    assert len(val_coords) == n_val_patches
-    assert sum(coords[2] < 16 for _, _, coords in val_coords) == n_background
-
-
-def _outside_x_half(spec) -> bool:
-    """Exclude patches in the first half of X (of a 32 pixel wide image)."""
-    return spec["coords"][-1] < 16
-
-
-@pytest.mark.parametrize("n_val_patches", [4, 8])
-def test_val_split_respects_exclusion(n_val_patches: int):
-    """Never select excluded patches for validation in the random split."""
-    patching = StratifiedPatching([(2, 1, 32, 32)], (8, 8), seed=42)
-    _, val = create_val_split(
-        patching,
-        n_val_patches,
-        np.random.default_rng(42),
-        is_excluded=_outside_x_half,
-    )
-
-    val_coords = _val_coords(val)
-    assert len(val_coords) == n_val_patches
-    assert all(coords[-1] >= 16 for _, _, coords in val_coords)
-
-
-def test_val_split_raises_when_exclusion_leaves_too_few_patches():
-    """Raise if fewer patches than requested are outside of the excluded region."""
-    # 2 samples x 4 x 2 non-excluded grid patches
-    patching = StratifiedPatching([(2, 1, 32, 32)], (8, 8), seed=42)
-    with pytest.raises(ValueError, match="within the mask"):
-        create_val_split(
-            patching, 17, np.random.default_rng(42), is_excluded=_outside_x_half
-        )
-
-
-def test_tilt_axis_split_respects_exclusion():
-    """Never select excluded patches, even if fewer than requested remain."""
-    patching = StratifiedPatching([(1, 1, 32, 32, 32)], (8, 8, 8), seed=42)
-    # slab of one patch row along Y: 4 x 4 candidates, half of them excluded
-    with pytest.warns(UserWarning, match="only contains 8 patches"):
-        train, val = create_tilt_axis_split(
-            patching,
-            "Y",
-            1 / 32,
-            n_val_patches=12,
-            rng=np.random.default_rng(42),
-            is_excluded=_outside_x_half,
-        )
-
-    val_coords = _val_coords(val)
-    assert len(val_coords) == 8
-    assert all(coords[2] >= 16 for _, _, coords in val_coords)
-    # excluded slab patches are not used for training either
-    assert all(
-        train.get_patch_spec(i)["coords"][1] >= 8 for i in range(train.n_patches)
-    )
-
-
-def test_tilt_axis_split_raises_when_slab_fully_excluded():
-    """Raise if every patch of the slab is excluded."""
-    patching = StratifiedPatching([(1, 1, 32, 32, 32)], (8, 8, 8), seed=42)
-    with pytest.raises(ValueError, match="no validation patches"):
-        create_tilt_axis_split(
-            patching,
-            "Y",
-            1 / 32,
-            n_val_patches=4,
-            rng=np.random.default_rng(42),
-            is_excluded=lambda spec: True,
-        )
-
-
-def _masked_config(axes: str, patch_size: tuple[int, ...]) -> DataConfig:
-    return DataConfig(
-        mode="training",
-        data_type="array",
-        axes=axes,
-        patching={"name": "stratified", "patch_size": patch_size, "seed": 42},
-        normalization={"name": "none"},
-        batch_size=1,
-    )
-
-
-def test_create_val_split_datasets_with_mask():
-    """Select validation patches within the training mask only."""
-    data = np.random.default_rng(42).normal(size=(2, 1, 32, 32)).astype(np.float32)
-    mask = np.zeros_like(data, dtype=bool)
-    mask[..., 16:] = True
-
-    _, val_dataset = create_val_split_datasets(
-        config=_masked_config("SCYX", (8, 8)),
-        data=TrainValSplitData(
-            train_data=[data], n_val_patches=6, train_data_mask=[mask]
-        ),
-        loading=None,
-        rng=np.random.default_rng(42),
-    )
-
-    val_patching = val_dataset.patch_constructor.patching_strategy
-    assert val_patching.n_patches == 6
-    assert all(
-        val_patching.get_patch_spec(i)["coords"][-1] >= 16
-        for i in range(val_patching.n_patches)
-    )
-
-
-def test_create_tilt_axis_split_datasets_with_mask():
-    """Select tilt-axis validation patches within the training mask only."""
-    data = np.random.default_rng(42).normal(size=(1, 1, 32, 32, 32))
-    data = data.astype(np.float32)
-    mask = np.zeros_like(data, dtype=bool)
-    mask[..., 16:] = True
-
-    _, val_dataset = create_tilt_axis_split_datasets(
-        config=_masked_config("SCZYX", (8, 8, 8)),
-        data=TrainValSplitData(
-            train_data=[data], n_val_patches=4, train_data_mask=[mask]
-        ),
-        loading=None,
-        rng=np.random.default_rng(42),
-        tilt_axis="Y",
-        validation_fraction=0.25,
-    )
-
-    val_patching = val_dataset.patch_constructor.patching_strategy
-    assert val_patching.n_patches == 4
-    assert all(
-        val_patching.get_patch_spec(i)["coords"][2] >= 16
-        for i in range(val_patching.n_patches)
-    )

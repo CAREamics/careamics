@@ -71,9 +71,7 @@ class CryoCAREDataConfig(DataConfig[CryoCAREAugs]):
 
     n_val_patches: int = Field(default=50, ge=20)
     """The number of validation patches drawn from the validation region along the
-    `tilt_axis`. If the region contains fewer patches, all of them are used. When a
-    `patch_filter` is set, background patches are only used if there are not enough
-    foreground patches."""
+    `tilt_axis`. If the region contains fewer patches, all of them are used."""
 
     @model_validator(mode="before")
     @classmethod

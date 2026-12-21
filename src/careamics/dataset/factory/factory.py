@@ -1,6 +1,5 @@
 """Factory functions and data types for building CAREamics datasets."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, Generic, Literal, TypeVar
@@ -27,18 +26,13 @@ from careamics.dataset.image_stack_loader import (
 )
 from careamics.dataset.patch_constructor import BasicPatchConstr
 from careamics.dataset.patch_extractor import LimitFilesPatchExtractor, PatchExtractor
-from careamics.dataset.patching import PatchSpecs, StratifiedPatching, create_patching
+from careamics.dataset.patching import StratifiedPatching, create_patching
 from careamics.image_io.read import ReadFunc
 from careamics.models.constraints import (
     ModelConstraints,
 )
 
-from .filter_bg import (
-    create_background_predicate,
-    create_mask_predicate,
-    filter_background,
-    filter_background_with_mask,
-)
+from .filter_bg import filter_background, filter_background_with_mask
 from .val_split import create_tilt_axis_split, create_val_split
 
 P = ParamSpec("P")
@@ -206,44 +200,6 @@ def create_train_dataset(
     ValueError
         If the configuration is not in training mode, or if `data.train_data` is None.
     """
-    train_dataset, _ = _create_train_dataset_and_mask_extractor(
-        config, data, loading, model_constraints
-    )
-    return train_dataset
-
-
-def _create_train_dataset_and_mask_extractor(
-    config: DataConfig,
-    data: TrainValData[Any] | TrainValSplitData,
-    loading: Loading,
-    model_constraints: ModelConstraints | None = None,
-) -> tuple[CareamicsDataset[ImageStack], PatchExtractor[ImageStack] | None]:
-    """Create a dataset for training and the extractor of the training masks.
-
-    Parameters
-    ----------
-    config : DataConfig
-        Data configuration (must have mode='training').
-    data : TrainValData | TrainValSplitData
-        Train and validation data sources (and optional targets/masks).
-    loading : ReadFuncLoading or ImageStackLoading or None
-        Custom loading specification when using custom data type.
-    model_constraints : ModelConstraints, optional
-        If provided, the dataset will validate that the input data shape is
-        compatible with the model constraints.
-
-    Returns
-    -------
-    CareamicsDataset
-        The training dataset.
-    PatchExtractor or None
-        The extractor of the training masks, `None` if no mask is provided.
-
-    Raises
-    ------
-    ValueError
-        If the configuration is not in training mode, or if `data.train_data` is None.
-    """
     if config.mode != "training":
         raise ValueError(
             f"CAREamicsDataModule configured for {config.mode} cannot be "
@@ -317,37 +273,11 @@ def _create_train_dataset_and_mask_extractor(
         target_extractor=target_extractor,
         channels=config.channels,
     )
-    train_dataset: CareamicsDataset[ImageStack] = CareamicsDataset(
+    return CareamicsDataset(
         data_config=config,
         patch_constructor=patch_constructor,
         model_constraints=model_constraints,
     )
-    return train_dataset, mask_extractor
-
-
-def _create_mask_predicate(
-    config: DataConfig, mask_extractor: PatchExtractor[ImageStack] | None
-) -> Callable[[PatchSpecs], bool] | None:
-    """Create a predicate classifying patches as outside of the training masks.
-
-    Parameters
-    ----------
-    config : DataConfig
-        Data configuration.
-    mask_extractor : PatchExtractor or None
-        The extractor of the training masks.
-
-    Returns
-    -------
-    Callable[[PatchSpecs], bool] or None
-        Predicate returning `True` for patches outside of the masks, `None` if no
-        mask is provided.
-    """
-    if mask_extractor is None:
-        return None
-    # ensured by `_create_train_dataset_and_mask_extractor`
-    assert config.mask_filter is not None
-    return create_mask_predicate(config.mask_filter, mask_extractor)
 
 
 def create_train_val_datasets(
@@ -411,8 +341,7 @@ def create_val_split_datasets(
 ) -> tuple[CareamicsDataset[ImageStack], CareamicsDataset[ImageStack]]:
     """Create train and validation datasets by splitting from training data.
 
-    Requires stratified patching in config. If training masks are provided, patches
-    outside of the masks are never selected for validation.
+    Requires stratified patching in config.
 
     Parameters
     ----------
@@ -445,9 +374,7 @@ def create_val_split_datasets(
             "Validation split is only compatible with stratified patching."
         )
 
-    train_dataset, mask_extractor = _create_train_dataset_and_mask_extractor(
-        config, data, loading, model_constraints
-    )
+    train_dataset = create_train_dataset(config, data, loading, model_constraints)
 
     # NOTE: temporary guard before refactoring this further
     if not isinstance(train_dataset.patch_constructor, BasicPatchConstr):
@@ -462,10 +389,7 @@ def create_val_split_datasets(
     # TODO: select val patches according to filtered background distribution
     # val split applied to patching strat
     train_patching, val_patching = create_val_split(
-        train_patching,
-        data.n_val_patches,
-        rng=rng,
-        is_excluded=_create_mask_predicate(config, mask_extractor),
+        train_patching, data.n_val_patches, rng=rng
     )
 
     patch_constructor = BasicPatchConstr(
@@ -499,10 +423,10 @@ def create_tilt_axis_split_datasets(
         Data configuration. It must describe a training dataset using stratified
         patching.
     data : TrainValSplitData
-        Training data, optional targets and masks, and number of validation patches.
+        Training data, optional targets and number of validation patches.
     loading : ReadFuncLoading or ImageStackLoading or None
         Loading specification for the input, target, and optional mask data.
-    rng : numpy.random.Generator, optional
+    rng : numpy.random.Generator
         Random generator for reproducible validation patch selection.
     model_constraints : ModelConstraints, optional
         If provided, validate the data shapes against the model constraints.
@@ -533,7 +457,7 @@ def create_tilt_axis_split_datasets(
             f"patching. Found {config.patching.name} patching in the configuration."
         )
 
-    train_dataset, mask_extractor = _create_train_dataset_and_mask_extractor(
+    train_dataset = create_train_dataset(
         config=config,
         data=data,
         loading=loading,
@@ -548,22 +472,12 @@ def create_tilt_axis_split_datasets(
     train_patching = train_dataset.patch_constructor.patching_strategy
     assert isinstance(train_patching, StratifiedPatching)
 
-    # check background patches before splitting
-    is_background = (
-        create_background_predicate(
-            config.patch_filter, train_dataset.patch_constructor.input_extractor
-        )
-        if config.patch_filter is not None
-        else None
-    )
     train_patching, val_patching = create_tilt_axis_split(
         train_patching,
         tilt_axis=tilt_axis,
         validation_fraction=validation_fraction,
         n_val_patches=data.n_val_patches,
         rng=rng,
-        is_background=is_background,
-        is_excluded=_create_mask_predicate(config, mask_extractor),
     )
 
     patch_constructor = BasicPatchConstr(
