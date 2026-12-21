@@ -80,8 +80,8 @@ class NoiseModelTrainer:
         Number of Gaussian components in the mixture.
     n_coeff : int, default=3
         Number of polynomial coefficients for signal-dependent parameters.
-    min_sigma : float, default=125.0
-        Minimum standard deviation for GMM components.
+    min_var : float, default=125.0
+        Minimum variance of the GMM components.
     global_signal_range : bool, default=False
         When True, ``min_signal`` and ``max_signal`` used to initialise each
         per-channel GMM are computed as the global extrema over *all* channels
@@ -121,7 +121,7 @@ class NoiseModelTrainer:
         self,
         n_gaussian: int = 3,
         n_coeff: int = 3,
-        min_sigma: float = 125.0,
+        min_var: float = 125.0,
         global_signal_range: bool = False,
     ) -> None:
         """Initialize trainer hyperparameters and empty training state.
@@ -132,14 +132,14 @@ class NoiseModelTrainer:
             Number of Gaussian components in the mixture.
         n_coeff : int, default=3
             Number of polynomial coefficients for signal-dependent parameters.
-        min_sigma : float, default=125.0
-            Minimum standard deviation for GMM components.
+        min_var : float, default=125.0
+            Minimum variance of the GMM components.
         global_signal_range : bool, default=False
             Whether to use one global signal range across channels.
         """
         self.n_gaussian = n_gaussian
         self.n_coeff = n_coeff
-        self.min_sigma = min_sigma
+        self.min_var = min_var
         self.global_signal_range = global_signal_range
 
         self.noise_models: list[GaussianMixtureNoiseModel] | None = None
@@ -378,7 +378,7 @@ class NoiseModelTrainer:
                 weight=nm.weight.detach().cpu().numpy(),
                 min_signal=float(nm.min_signal.item()),
                 max_signal=float(nm.max_signal.item()),
-                min_sigma=float(nm.min_sigma.item()),
+                min_var=float(nm.min_var.item()),
                 n_gaussian=nm.n_gaussian,
                 n_coeff=nm.n_coeff,
                 channel_index=channel_idx,
@@ -684,12 +684,11 @@ class NoiseModelTrainer:
             The trained model and its per-epoch training losses.
         """
         config = GaussianMixtureNMConfig(
-            model_type="GaussianMixtureNoiseModel",
             min_signal=min_signal if min_signal is not None else float(signal.min()),
             max_signal=max_signal if max_signal is not None else float(signal.max()),
             n_gaussian=self.n_gaussian,
             n_coeff=self.n_coeff,
-            min_sigma=self.min_sigma,
+            min_var=self.min_var,
         )
 
         noise_model = GaussianMixtureNoiseModel(config)
@@ -715,7 +714,7 @@ def train_noise_model(
     *,
     n_gaussian: int = 3,
     n_coeff: int = 3,
-    min_sigma: float = 125.0,
+    min_var: float = 125.0,
     n_epochs: int = 2000,
     save_dir: Path | str | None = None,
 ) -> MultiChannelNoiseModel:
@@ -741,8 +740,8 @@ def train_noise_model(
         Number of Gaussian components per channel.
     n_coeff : int, default=3
         Number of polynomial coefficients for signal-dependent parameters.
-    min_sigma : float, default=125.0
-        Minimum standard deviation for the Gaussian components.
+    min_var : float, default=125.0
+        Minimum variance of the Gaussian components.
     n_epochs : int, default=2000
         Number of training epochs.
     save_dir : pathlib.Path or str or None, default=None
@@ -754,9 +753,7 @@ def train_noise_model(
     MultiChannelNoiseModel
         The trained multi-channel noise model.
     """
-    trainer = NoiseModelTrainer(
-        n_gaussian=n_gaussian, n_coeff=n_coeff, min_sigma=min_sigma
-    )
+    trainer = NoiseModelTrainer(n_gaussian=n_gaussian, n_coeff=n_coeff, min_var=min_var)
     trainer.train_from_pairs(
         signal=signal, observation=observation, axes=axes, n_epochs=n_epochs
     )

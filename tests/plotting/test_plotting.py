@@ -24,7 +24,6 @@ def train_noise_model(image_size, max_value, noise_scale):
     observation = observation_normalized * max_value
 
     nm_config = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel",
         n_gaussian=1,
         min_signal=signal.min(),
         max_signal=signal.max(),

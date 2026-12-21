@@ -42,7 +42,7 @@ def create_dummy_noise_model_file(tmp_path, n_gaussians=3, n_coeffs=3):
         "trained_weight": weights,
         "min_signal": np.array([0.0]),
         "max_signal": np.array([float(2**16 - 1)]),
-        "min_sigma": np.array([0.125]),
+        "min_var": np.array([0.125]),
     }
     path = tmp_path / "dummy_noise_model.npz"
     np.savez(path, **nm_dict)

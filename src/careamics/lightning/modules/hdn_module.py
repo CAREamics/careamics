@@ -198,8 +198,8 @@ class HDNModule(L.LightningModule):
             self,
             "noise_model",
             self._raw_noise_model.get_normalized_copy(
-                [float(normalization.input_means[0])],
-                [float(normalization.input_stds[0])],
+                [float(m) for m in normalization.input_means],
+                [float(s) for s in normalization.input_stds],
             ),
         )
         logger.info(

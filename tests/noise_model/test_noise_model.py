@@ -14,27 +14,21 @@ from careamics.noise_model import (
 pytestmark = pytest.mark.lvae
 
 
-@pytest.mark.skip(reason="Needs to be updated")
 def test_instantiate_noise_model(tmp_path: Path, create_dummy_noise_model) -> None:
     # Create a dummy noise model
     np.savez(tmp_path / "dummy_noise_model.npz", **create_dummy_noise_model)
 
     # Instantiate the noise model
-    gmm = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel",
-        path=tmp_path / "dummy_noise_model.npz",
-        # all other params are default
-    )
+    gmm = GaussianMixtureNMConfig.from_npz(tmp_path / "dummy_noise_model.npz")
     noise_model_config = MultiChannelNMConfig(noise_models=[gmm])
     noise_model = MultiChannelNoiseModel.from_config(noise_model_config)
     assert noise_model is not None
     assert noise_model.nmodel_0.weight.shape == (9, 3)
     assert noise_model.nmodel_0.min_signal == 0
     assert noise_model.nmodel_0.max_signal == 2**16 - 1
-    assert noise_model.nmodel_0.min_sigma == 0.125
+    assert noise_model.nmodel_0.min_var == 0.125
 
 
-@pytest.mark.skip(reason="Needs to be updated")
 def test_instantiate_multiple_noise_models(
     tmp_path: Path, create_dummy_noise_model
 ) -> None:
@@ -42,11 +36,7 @@ def test_instantiate_multiple_noise_models(
     np.savez(tmp_path / "dummy_noise_model.npz", **create_dummy_noise_model)
 
     # Instantiate the noise model
-    gmm = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel",
-        path=tmp_path / "dummy_noise_model.npz",
-        # all other params are default
-    )
+    gmm = GaussianMixtureNMConfig.from_npz(tmp_path / "dummy_noise_model.npz")
     noise_model_config = MultiChannelNMConfig(noise_models=[gmm, gmm, gmm])
     noise_model = MultiChannelNoiseModel.from_config(noise_model_config)
     assert noise_model is not None
@@ -56,15 +46,15 @@ def test_instantiate_multiple_noise_models(
     assert noise_model.nmodel_0.weight.shape == (9, 3)
     assert noise_model.nmodel_0.min_signal == 0
     assert noise_model.nmodel_0.max_signal == 2**16 - 1
-    assert noise_model.nmodel_0.min_sigma == 0.125
+    assert noise_model.nmodel_0.min_var == 0.125
     assert noise_model.nmodel_1.weight.shape == (9, 3)
     assert noise_model.nmodel_1.min_signal == 0
     assert noise_model.nmodel_1.max_signal == 2**16 - 1
-    assert noise_model.nmodel_1.min_sigma == 0.125
+    assert noise_model.nmodel_1.min_var == 0.125
     assert noise_model.nmodel_2.weight.shape == (9, 3)
     assert noise_model.nmodel_2.min_signal == 0
     assert noise_model.nmodel_2.max_signal == 2**16 - 1
-    assert noise_model.nmodel_2.min_sigma == 0.125
+    assert noise_model.nmodel_2.min_var == 0.125
 
 
 @pytest.mark.parametrize("img_size", [64, 128])
@@ -75,11 +65,7 @@ def test_noise_model_likelihood(
 ) -> None:
     np.savez(tmp_path / "dummy_noise_model.npz", **create_dummy_noise_model)
 
-    gmm_config = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel",
-        path=tmp_path / "dummy_noise_model.npz",
-        # all other params are default
-    )
+    gmm_config = GaussianMixtureNMConfig.from_npz(tmp_path / "dummy_noise_model.npz")
     nm = GaussianMixtureNoiseModel(gmm_config)
     assert nm is not None
     assert isinstance(nm, GaussianMixtureNoiseModel)
@@ -91,7 +77,6 @@ def test_noise_model_likelihood(
     assert likelihood.shape == inp_shape
 
 
-@pytest.mark.skip(reason="Needs to be updated")
 @pytest.mark.parametrize("img_size", [64, 128])
 @pytest.mark.parametrize("target_ch", [1, 2, 3])
 def test_multi_channel_noise_model_likelihood(
@@ -109,11 +94,7 @@ def test_multi_channel_noise_model_likelihood(
         rand_epss.append(eps)
         np.savez(tmp_path / f"dummy_noise_model_{i}.npz", **nm_dict)
 
-        gmm = GaussianMixtureNMConfig(
-            model_type="GaussianMixtureNoiseModel",
-            path=tmp_path / f"dummy_noise_model_{i}.npz",
-            # all other params are default
-        )
+        gmm = GaussianMixtureNMConfig.from_npz(tmp_path / f"dummy_noise_model_{i}.npz")
         noise_models.append(gmm)
 
     noise_model_config = MultiChannelNMConfig(noise_models=noise_models)
@@ -155,7 +136,6 @@ def test_gm_noise_model_training(image_size, max_value, noise_scale):
     observation = observation_normalized * max_value
 
     nm_config = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel",
         n_gaussian=1,
         min_signal=signal.min(),
         max_signal=signal.max(),
@@ -195,9 +175,8 @@ def test_noise_model_sampling(image_size, max_value):
     observation = observation * max_value
 
     nm_config = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel",
         n_gaussian=1,
-        min_sigma=100,
+        min_var=100,
         min_signal=signal.min(),
         max_signal=signal.max(),
     )
@@ -220,9 +199,7 @@ def test_noise_model_in_likelihood_call():
     from careamics.losses.lvae.lvae_losses import _compute_noise_model_log_likelihood
     from careamics.noise_model import MultiChannelNoiseModel
 
-    nm_config = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel", n_gaussian=1
-    )
+    nm_config = GaussianMixtureNMConfig(n_gaussian=1)
     single_nm = GaussianMixtureNoiseModel(nm_config)
     noise_model = MultiChannelNoiseModel([single_nm])
 

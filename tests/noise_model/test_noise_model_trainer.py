@@ -49,16 +49,16 @@ def test_init_default_params() -> None:
     trainer = NoiseModelTrainer()
     assert trainer.n_gaussian == 3
     assert trainer.n_coeff == 3
-    assert trainer.min_sigma == 125.0
+    assert trainer.min_var == 125.0
     assert trainer.noise_models is None
     assert trainer.histograms is None
 
 
 def test_init_custom_params() -> None:
-    trainer = NoiseModelTrainer(n_gaussian=5, n_coeff=4, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=5, n_coeff=4, min_var=100.0)
     assert trainer.n_gaussian == 5
     assert trainer.n_coeff == 4
-    assert trainer.min_sigma == 100.0
+    assert trainer.min_var == 100.0
 
 
 def test_train_from_pairs_single_channel() -> None:
@@ -233,7 +233,7 @@ def test_trained_model_has_weights() -> None:
     noise = gen.normal(0, 25, signal.shape)
     observation = signal + noise
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_var=100.0)
     trainer.train_from_pairs(
         signal=signal,
         observation=observation,
@@ -258,7 +258,7 @@ def test_noise_model_learns_correct_sigma(
         signal_range=(0.0, 255.0),
     )
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_var=100.0)
     trainer.train_from_pairs(
         signal=data["signal"],
         observation=data["observation"],
@@ -288,7 +288,7 @@ def test_noise_model_samples_match_distribution(
         signal_range=(0.0, 255.0),
     )
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_var=100.0)
     trainer.train_from_pairs(
         signal=data["signal"],
         observation=data["observation"],
@@ -318,7 +318,7 @@ def test_multichannel_learns_different_noise_levels() -> None:
     for ch, sigma in enumerate(noise_sigmas):
         observation[:, ch] = signal[:, ch] + gen.normal(0, sigma, signal[:, ch].shape)
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_var=100.0)
     trainer.train_from_pairs(
         signal=signal,
         observation=observation,
@@ -344,7 +344,7 @@ def test_sample_observation_single_channel() -> None:
     signal = gen.uniform(0, 255, (5, 64, 64))
     observation = signal + gen.normal(0, 20, signal.shape)
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=2, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=2, min_var=100.0)
     trainer.train_from_pairs(
         signal=signal,
         observation=observation,
@@ -364,7 +364,7 @@ def test_sample_observation_multi_channel() -> None:
     signal = gen.uniform(0, 255, (5, 2, 64, 64))
     observation = signal + gen.normal(0, 20, signal.shape)
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=2, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=2, min_var=100.0)
     trainer.train_from_pairs(
         signal=signal,
         observation=observation,
@@ -396,7 +396,7 @@ def test_sample_observation_distribution_matches_multichannel() -> None:
     for ch, sigma in enumerate(noise_sigmas):
         observation[:, ch] = signal[:, ch] + gen.normal(0, sigma, signal[:, ch].shape)
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_var=100.0)
     trainer.train_from_pairs(
         signal=signal,
         observation=observation,
@@ -477,7 +477,7 @@ def test_get_config_returns_multichannel_nm_config() -> None:
         )
         assert np.isclose(cfg.min_signal, float(nm.min_signal.item()))
         assert np.isclose(cfg.max_signal, float(nm.max_signal.item()))
-        assert np.isclose(cfg.min_sigma, float(nm.min_sigma.item()))
+        assert np.isclose(cfg.min_var, float(nm.min_var.item()))
         assert cfg.channel_index == ch
 
 
@@ -583,7 +583,7 @@ def test_save_embeds_channel_index_metadata(tmp_path: Path) -> None:
         assert int(data["channel_index"]) == expected_ch
 
 
-def test_load_old_npz_without_channel_index_backward_compat(tmp_path: Path) -> None:
+def test_load_old_npz_backward_compat(tmp_path: Path) -> None:
 
     weights = np.random.randn(3, 2).astype(np.float32)
     old_path = tmp_path / "old_style.npz"
@@ -592,11 +592,12 @@ def test_load_old_npz_without_channel_index_backward_compat(tmp_path: Path) -> N
         trained_weight=weights,
         min_signal=np.array(0.0),
         max_signal=np.array(255.0),
-        min_sigma=np.array(200.0),
+        min_sigma=np.array(50.0),  # former name of `min_var`
     )
 
     cfg = GaussianMixtureNMConfig.from_npz(old_path)
     assert cfg.channel_index is None
+    assert cfg.min_var == 50.0
     assert np.allclose(np.asarray(cfg.weight), weights)
 
 
@@ -665,7 +666,7 @@ def channel_last_trained() -> tuple[NoiseModelTrainer, np.ndarray, np.ndarray, l
             0, sigma, signal[..., ch].shape
         )
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=3, min_var=100.0)
     trainer.train_from_pairs(
         signal=signal, observation=observation, axes="SYXC", n_epochs=500
     )
@@ -753,7 +754,7 @@ def test_sample_observation_channel_count_mismatch_raises() -> None:
     signal = gen.uniform(0, 255, (4, 2, 8, 9))
     observation = signal + gen.normal(0, 10, signal.shape)
 
-    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=2, min_sigma=100.0)
+    trainer = NoiseModelTrainer(n_gaussian=1, n_coeff=2, min_var=100.0)
     trainer.train_from_pairs(
         signal=signal, observation=observation, axes="SCYX", n_epochs=5
     )

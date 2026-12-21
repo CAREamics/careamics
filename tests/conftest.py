@@ -426,7 +426,7 @@ def create_dummy_noise_model(
         "trained_weight": weights,
         "min_signal": np.array([0]),
         "max_signal": np.array([2**16 - 1]),
-        "min_sigma": 0.125,
+        "min_var": 0.125,
     }
     return nm_dict
 

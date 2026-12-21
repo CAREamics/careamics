@@ -38,11 +38,11 @@ class GaussianMixtureNoiseModel(nn.Module):
     weight : torch.nn.Parameter
         A [3*n_gaussian, n_coeff] sized array containing the values of the weights
         describing the GMM noise model, with each row corresponding to one
-        parameter of each gaussian, namely [mean, standard deviation and weight].
+        parameter of each gaussian, namely [mean, variance and weight].
         Specifically, rows are organized as follows:
         - first n_gaussian rows correspond to the means
-        - next n_gaussian rows correspond to the weights
-        - last n_gaussian rows correspond to the standard deviations
+        - next n_gaussian rows correspond to the variances (log of the coefficients)
+        - last n_gaussian rows correspond to the weights (before softmax normalization)
         If `weight=None`, the weight array is initialized using the `min_signal`
         and `max_signal` parameters.
     n_gaussian: int
@@ -53,14 +53,14 @@ class GaussianMixtureNoiseModel(nn.Module):
         relationship and so on.
     device: device
         GPU device.
-    min_sigma: float
-        All values of `standard deviation` below this are clamped to this value.
+    min_var: float
+        Variances below this value are clamped to it.
     """
 
     # buffers registered in __init__, annotated for mypy
     min_signal: torch.Tensor
     max_signal: torch.Tensor
-    min_sigma: torch.Tensor
+    min_var: torch.Tensor
     tolerance: torch.Tensor
 
     # TODO training a NM relies on getting a clean data(N2V e.g,)
@@ -77,12 +77,12 @@ class GaussianMixtureNoiseModel(nn.Module):
 
         params = config.model_dump(exclude_none=True)
 
-        min_sigma = torch.tensor(params["min_sigma"])
+        min_var = torch.tensor(params["min_var"])
         min_signal = torch.tensor(params["min_signal"])
         max_signal = torch.tensor(params["max_signal"])
         self.register_buffer("min_signal", min_signal)
         self.register_buffer("max_signal", max_signal)
-        self.register_buffer("min_sigma", min_sigma)
+        self.register_buffer("min_var", min_var)
         self.register_buffer("tolerance", torch.tensor([1e-10]))
 
         # Use config.weight directly to avoid Array PlainSerializer converting
@@ -102,20 +102,11 @@ class GaussianMixtureNoiseModel(nn.Module):
 
         # Normalization state
         self.is_normalized: bool = False
-        self.normalization_mean: float | None = None
-        self.normalization_std: float | None = None
 
     def get_normalized_copy(
         self, data_mean: float, data_std: float
     ) -> GaussianMixtureNoiseModel:
         """Return a copy of this model transformed into normalized data space.
-
-        The GMM parameterization is closed under the joint affine transform
-        ``x -> (x - data_mean) / data_std`` of signal and observation, so the
-        returned model computes, exactly, ``likelihood_norm(o', s') = data_std *
-        likelihood_raw(o, s)`` for normalized inputs. Gradients with respect to
-        the normalized signal are identical to denormalizing and evaluating this
-        (raw-space) model.
 
         Parameters
         ----------
@@ -158,12 +149,9 @@ class GaussianMixtureNoiseModel(nn.Module):
             # coordinate and are normalized to sum to 1: unchanged
             new.min_signal.copy_((new.min_signal - m) / d)
             new.max_signal.copy_((new.max_signal - m) / d)
-            # min_sigma clamps the VARIANCE (despite its name)
-            new.min_sigma.copy_(new.min_sigma / d**2)
+            new.min_var.copy_(new.min_var / d**2)
 
         new.is_normalized = True
-        new.normalization_mean = m
-        new.normalization_std = d
         return new
 
     def _initialize_weights(
@@ -341,14 +329,14 @@ class GaussianMixtureNoiseModel(nn.Module):
         device = signals.device
         self.min_signal = self.min_signal.to(device)
         self.max_signal = self.max_signal.to(device)
-        self.min_sigma = self.min_sigma.to(device)
+        self.min_var = self.min_var.to(device)
         self.tolerance = self.tolerance.to(device)
         for num in range(kernels):
             mu.append(self.polynomial_regressor(self.weight[num, :], signals))
             expval = torch.exp(self.weight[kernels + num, :])
-            sigma_temp = self.polynomial_regressor(expval, signals)
-            sigma_temp = torch.clamp(sigma_temp, min=self.min_sigma)
-            sigma.append(torch.sqrt(sigma_temp))
+            variance = self.polynomial_regressor(expval, signals)
+            variance = torch.clamp(variance, min=self.min_var)
+            sigma.append(torch.sqrt(variance))
 
             expval = torch.exp(
                 self.polynomial_regressor(self.weight[2 * kernels + num, :], signals)
@@ -635,7 +623,7 @@ class GaussianMixtureNoiseModel(nn.Module):
             "trained_weight": self.weight.numpy(),
             "min_signal": self.min_signal.numpy(),
             "max_signal": self.max_signal.numpy(),
-            "min_sigma": self.min_sigma,
+            "min_var": self.min_var,
         }
         if channel_index is not None:
             save_kwargs["channel_index"] = np.array(channel_index)

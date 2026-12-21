@@ -54,7 +54,7 @@ def test_n2v_noise_model_microsplit_workflow(tmp_path):
         axes="SCYX",
         n_gaussian=1,
         n_coeff=2,
-        min_sigma=0.01,
+        min_var=0.01,
         n_epochs=1,
         save_dir=tmp_path / "noise_models",
     )
