@@ -66,11 +66,10 @@ class ImageStackLoading:
 
 Loading = ReadFuncLoading | ImageStackLoading | None
 """
-The type of loading used for custom data. `ReadFuncLoading` is the use of
-a simple function that will load full images into memory.
-`ImageStackLoading` is for custom chunked or memory-mapped next-generation
-file formats enabling  single patches to be read from disk at a time.
-If the data type is not custom `loading` should be `None`.
+The type of loading used for custom data. `ReadFuncLoading` is the use of a simple
+function that will load full images into memory. `ImageStackLoading` is for custom
+chunked or memory-mapped next-generation file formats enabling  single patches to be
+read from disk at a time. If the data type is not custom `loading` should be `None`.
 """
 
 
@@ -410,9 +409,10 @@ def create_tilt_axis_split_datasets(
     config: DataConfig[Any],
     data: TrainValSplitData[Any],
     loading: Loading,
+    rng: np.random.Generator,
+    model_constraints: ModelConstraints | None = None,
     tilt_axis: Literal["Y", "X", "Z"] = "Y",
     validation_fraction: float = 0.1,
-    model_constraints: ModelConstraints | None = None,
 ) -> tuple[CareamicsDataset[ImageStack], CareamicsDataset[ImageStack]]:
     """Create datasets with validation reserved along a tilt axis (cryoCARE).
 
@@ -422,15 +422,17 @@ def create_tilt_axis_split_datasets(
         Data configuration. It must describe a training dataset using stratified
         patching.
     data : TrainValSplitData
-        Training data and optional targets.
+        Training data, optional targets and number of validation patches.
     loading : ReadFuncLoading or ImageStackLoading or None
         Loading specification for the input, target, and optional mask data.
+    rng : numpy.random.Generator
+        Random generator for reproducible validation patch selection.
+    model_constraints : ModelConstraints, optional
+        If provided, validate the data shapes against the model constraints.
     tilt_axis : str, default="Y"
         Axis along which to split the volumes. Must be `"Z"`, `"Y"`, or `"X"`.
     validation_fraction : float, default=0.1
         Approximate fraction of the selected axis reserved for validation.
-    model_constraints : ModelConstraints, optional
-        If provided, validate the data shapes against the model constraints.
 
     Returns
     -------
@@ -473,6 +475,8 @@ def create_tilt_axis_split_datasets(
         train_patching,
         tilt_axis=tilt_axis,
         validation_fraction=validation_fraction,
+        n_val_patches=data.n_val_patches,
+        rng=rng,
     )
 
     patch_constructor = BasicPatchConstr(

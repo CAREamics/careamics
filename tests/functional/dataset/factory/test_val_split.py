@@ -11,6 +11,7 @@ from careamics.dataset.factory import (
 )
 from careamics.dataset.factory.val_split import create_tilt_axis_split, create_val_split
 from careamics.dataset.patching import (
+    FixedPatching,
     StratifiedPatching,
 )
 
@@ -108,13 +109,15 @@ def test_create_tilt_axis_split_datasets():
 
     train_dataset, val_dataset = create_tilt_axis_split_datasets(
         config=config,
-        data=TrainValSplitData(train_data=[data], n_val_patches=0),
+        data=TrainValSplitData(train_data=[data], n_val_patches=10),
         loading=None,
         tilt_axis="Y",
         validation_fraction=0.25,
+        rng=np.random.default_rng(42),
     )
 
     assert len(train_dataset) > 0
+    assert len(val_dataset) == 10
     assert len(val_dataset) > 0
     train_spec = train_dataset.patch_constructor.patching_strategy.get_patch_spec(0)
     val_spec = val_dataset.patch_constructor.patching_strategy.get_patch_spec(0)
@@ -139,10 +142,11 @@ def test_create_tilt_axis_split_datasets_with_patch_filter():
 
     train_dataset, val_dataset = create_tilt_axis_split_datasets(
         config=config,
-        data=TrainValSplitData(train_data=[data], n_val_patches=0),
+        data=TrainValSplitData(train_data=[data], n_val_patches=4),
         loading=None,
         tilt_axis="Y",
         validation_fraction=0.25,
+        rng=np.random.default_rng(42),
     )
 
     train_patching = train_dataset.patch_constructor.patching_strategy
@@ -157,3 +161,36 @@ def test_create_tilt_axis_split_datasets_with_patch_filter():
         val_patching.get_patch_spec(i)["coords"][1] + 8 <= 8
         for i in range(val_patching.n_patches)
     )
+
+
+def _val_coords(val: FixedPatching) -> list[tuple[int, int, tuple[int, ...]]]:
+    specs = [val.get_patch_spec(i) for i in range(val.n_patches)]
+    return [(s["data_idx"], s["sample_idx"], tuple(s["coords"])) for s in specs]
+
+
+def test_tilt_axis_split_draws_n_val_patches():
+    """Draw the requested number of patches and exclude the whole slab from training."""
+    data_shapes = [(2, 1, 64, 64, 64), (1, 1, 32, 64, 48)]
+    patching = StratifiedPatching(data_shapes, (8, 8, 8), seed=42)
+    train, val = create_tilt_axis_split(
+        patching, "Y", 0.25, n_val_patches=30, rng=np.random.default_rng(42)
+    )
+
+    val_coords = _val_coords(val)
+    assert len(val_coords) == 30
+    assert len(set(val_coords)) == 30
+    assert all(coords[1] + 8 <= 16 for _, _, coords in val_coords)
+    # unselected slab patches are not used for training either
+    assert all(
+        train.get_patch_spec(i)["coords"][1] >= 16 for i in range(train.n_patches)
+    )
+
+
+def test_tilt_axis_split_warns_when_slab_too_small():
+    """Use all slab patches and warn when fewer than requested are available."""
+    patching = StratifiedPatching([(1, 1, 16, 16, 16)], (8, 8, 8), seed=42)
+    with pytest.warns(UserWarning, match="only contains 4 patches"):
+        _, val = create_tilt_axis_split(
+            patching, "Z", 0.1, n_val_patches=20, rng=np.random.default_rng(42)
+        )
+    assert val.n_patches == 4

@@ -61,7 +61,7 @@ def create_cryocare_config(
         Fraction of the reconstructed stack reserved for validation along the tilt axis.
     n_val_patches : int, default=50
         Number of validation patches to draw from the validation region. Must be
-        at least 20.
+        at least 1.
 
     Returns
     -------
@@ -131,7 +131,7 @@ def create_advanced_cryocare_config(
         Fraction of the reconstructed stack reserved for validation along the tilt axis.
     n_val_patches : int, default=50
         Number of validation patches to draw from the validation region. Must be
-        at least 20.
+        at least 1.
     in_memory : bool or None, default=None
         Whether to load all data into memory. This is only supported for 'array',
         'tiff' and 'custom' data types. If `None`, defaults to `True` for 'array',

@@ -353,6 +353,7 @@ class CareamicsDataModule(L.LightningDataModule):
                         self.loading,
                         tilt_axis=self.config.tilt_axis,
                         validation_fraction=self.config.validation_fraction,
+                        rng=self.rng,
                         model_constraints=self.model_constraints,
                     )
                 else:
