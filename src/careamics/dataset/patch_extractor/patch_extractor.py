@@ -16,11 +16,14 @@ class PatchExtractor(Generic[GenericImageStack]):
     ----------
     image_stacks : sequence of ImageStack
         Image stacks to extract patches from.
+    close_stack_on_consume : bool, default=True
+        Whether to close the previously loaded image stack to free up memory.
     """
 
     def __init__(
         self,
         image_stacks: Sequence[GenericImageStack],
+        close_stack_on_consume: bool = True,
     ) -> None:
         """Constructor.
 
@@ -28,9 +31,12 @@ class PatchExtractor(Generic[GenericImageStack]):
         ----------
         image_stacks : sequence of ImageStack
             Image stacks to extract patches from.
+        close_stack_on_consume : bool, default=True
+            Whether to close the previously loaded image stack to free up memory.
         """
         self.image_stacks: list[GenericImageStack] = list(image_stacks)
-        self._prev_data_idx: int = 0
+        self.close_stack_on_consume: bool = close_stack_on_consume
+        self._prev_data_idx: int | None = None
 
         # check all image stacks have the same number of dimensions
         # check all image stacks have the same number of channels
@@ -116,13 +122,12 @@ class PatchExtractor(Generic[GenericImageStack]):
             The extracted patch.
         """
         # free up the memory by closing the previously loaded image stack
-        # TODO: in case of enough memory to load all,
-        # we could skip closing the previous image stack.
         if (
             isinstance(self.image_stacks[data_idx], FileImageStack)
             and self._prev_data_idx != data_idx
         ):
-            self.image_stacks[self._prev_data_idx].close()  # type: ignore
+            if self.close_stack_on_consume and self._prev_data_idx is not None:
+                self.image_stacks[self._prev_data_idx].close()  # type: ignore
             self._prev_data_idx = data_idx
 
         return self.image_stacks[data_idx].extract_patch(
