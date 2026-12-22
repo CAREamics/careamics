@@ -486,14 +486,18 @@ class DataConfig(BaseModel, Generic[AugmentationT]):
 
     patch_filter: PatchFilterConfig | None = Field(default=None, discriminator="name")
     """Patch filter to apply when using random patching. Only available if
-    mode is `training`."""
+    mode is `training`. When validation patches are split from the training data,
+    patches classified as background are only selected for validation if there are
+    not enough other patches."""
 
     mask_filter: MaskPatchFilterConfig | None = Field(
         default_factory=lambda data: _create_mask_filter(data)
     )
     """Mask filter configuration to apply when using a mask during training.
     Coverage is automatically set to 1/(2**ndims) based on data dimensionality
-    where ndims is determined from axes. Only available in `training` mode."""
+    where ndims is determined from axes. Only available in `training` mode. When
+    validation patches are split from the training data, patches with a mask
+    coverage below `coverage` are never selected for validation."""
 
     augmentations: Sequence[AugmentationT] = Field(
         default=(
