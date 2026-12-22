@@ -102,3 +102,11 @@ def test_parameters_wrong_values_by_assigment():
     model.n_filters = model_params["n_filters"]
     with pytest.raises(ValueError):
         model.n_filters = 2
+
+
+def test_get_num_channels():
+    """Channel getters return a single input channel and `output_channels`."""
+    config = LVAEConfig(architecture="LVAE", output_channels=3)
+
+    assert config.get_num_input_channels() == 1
+    assert config.get_num_output_channels() == 3
