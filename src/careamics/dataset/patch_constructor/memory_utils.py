@@ -37,10 +37,13 @@ def fit_into_memory(
     print(f"needed memory: {needed_memory} MB, available memory: {available_memory} MB")
     if needed_memory < memory_threshold * available_memory:
         print("Trying to load all the data into memory...")
-        for extractor in patch_extractors:
-            for stack in extractor.image_stacks:
-                stack.load()
-            extractor.close_stack_on_consume = False
-        return True
+        try:
+            for extractor in patch_extractors:
+                for stack in extractor.image_stacks:
+                    stack.load()
+                extractor.close_stack_on_consume = False
+            return True
+        except MemoryError:
+            print("Failed to load all data into memory.")
 
     return False
