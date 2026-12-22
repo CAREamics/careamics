@@ -1,13 +1,13 @@
 """Patch constructors for MicroSplit dataset modes."""
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Generic
 
 import numpy as np
 from numpy.typing import NDArray
 from skimage.transform import resize
 
-from careamics.dataset.image_stack import ImageStack
+from careamics.dataset.image_stack import GenericImageStack
 from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.dataset.patching import (
     Patching,
@@ -15,15 +15,15 @@ from careamics.dataset.patching import (
     UncorrelatedPatchSpecs,
     is_uncorrelated_specs,
 )
-from careamics.utils.ram import get_available_ram
 
+from .memory_utils import fit_into_memory
 from .metadata_utils import ImageMetadata, get_image_metadata
 from .patch_constructor import PatchConstr
 
 
 # target channels acquired together, synthetic sum input
 # Corresponds to training-mode-i in the MicroSplit paper
-class MultiChannelTargetMsPatchConstr(PatchConstr):
+class MultiChannelTargetMsPatchConstr(PatchConstr, Generic[GenericImageStack]):
     """Construct MicroSplit patches from multiplexed images of target channels.
 
     Synthetic inputs are created by summing the target channels, `alpha_ranges` are used
@@ -51,7 +51,7 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
     def __init__(
         self,
         patching_strategy: Patching,
-        target_extractor: PatchExtractor[Any],
+        target_extractor: PatchExtractor[GenericImageStack],
         multiscale_count: int,
         alpha_ranges: Sequence[tuple[float, float]] | None,
         uncorrelated_channel_prob: float,
@@ -290,28 +290,12 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
             `True` if all image stacks were successfully loaded into memory,
             otherwise `False`.
         """
-        needed_memory = sum(
-            [stack.size_in_mb for stack in self.target_extractor.image_stacks]
-        )
-        available_memory = get_available_ram()
-        print(
-            f"needed memory: {needed_memory} MB, "
-            f"available memory: {available_memory} MB"
-        )
-        if needed_memory < 0.75 * available_memory:
-            print("Trying to load all the data into memory...")
-            for stack in self.target_extractor.image_stacks:
-                stack.load()
-            self.target_extractor.close_stack_on_consume = False
-
-            return True
-
-        return False
+        return fit_into_memory([self.target_extractor])
 
 
 # target channels in separate files, synthetic input
 # Corresponds to training-mode-ii in the MicroSplit paper
-class IndependentTargetsMsPatchConstr(PatchConstr):
+class IndependentTargetsMsPatchConstr(PatchConstr, Generic[GenericImageStack]):
     """Construct MicroSplit patches from independent target structures.
 
     The data for different target structures may have different shapes.
@@ -339,7 +323,7 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
     def __init__(
         self,
         patching_strategies: Sequence[Patching],
-        target_extractors: Sequence[PatchExtractor[Any]],
+        target_extractors: Sequence[PatchExtractor[GenericImageStack]],
         patch_size: Sequence[int],
         multiscale_count: int,
         alpha_ranges: Sequence[tuple[float, float]] | None,
@@ -572,26 +556,7 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             `True` if all image stacks were successfully loaded into memory,
             otherwise `False`.
         """
-        needed_memory = 0
-        for patch_extractor in self.target_extractors:
-            needed_memory += sum(
-                [stack.size_in_mb for stack in patch_extractor.image_stacks]
-            )
-        available_memory = get_available_ram()
-        print(
-            f"needed memory: {needed_memory} MB, "
-            f"available memory: {available_memory} MB"
-        )
-        if needed_memory < 0.75 * available_memory:
-            print("Trying to load all the data into memory...")
-            for patch_extractor in self.target_extractors:
-                for stack in patch_extractor.image_stacks:
-                    stack.load()
-                patch_extractor.close_stack_on_consume = False
-
-            return True
-
-        return False
+        return fit_into_memory(self.target_extractors)
 
 
 def _validate_independent_target_extractors(
@@ -642,7 +607,7 @@ def _validate_independent_target_extractors(
 
 # real target image and input images
 # Corresponds to training-mode-iii in the MicroSplit paper
-class PairedInputTargetMsPatchConstr(PatchConstr):
+class PairedInputTargetMsPatchConstr(PatchConstr, Generic[GenericImageStack]):
     """Construct MicroSplit patches from paired input and target images.
 
     Parameters
@@ -660,8 +625,8 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
     def __init__(
         self,
         patching_strategy: Patching,
-        input_extractor: PatchExtractor[Any],
-        target_extractor: PatchExtractor[Any],
+        input_extractor: PatchExtractor[GenericImageStack],
+        target_extractor: PatchExtractor[GenericImageStack],
         multiscale_count: int,
     ):
         """Initialize the training mode III patch constructor.
@@ -841,34 +806,14 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
             `True` if all image stacks were successfully loaded into memory,
             otherwise `False`.
         """
-        needed_memory = sum(
-            [stack.size_in_mb for stack in self.input_extractor.image_stacks]
-        )
-        needed_memory += sum(
-            [stack.size_in_mb for stack in self.target_extractor.image_stacks]
-        )
-        available_memory = get_available_ram()
-        print(
-            f"needed memory: {needed_memory} MB, "
-            f"available memory: {available_memory} MB"
-        )
-        if needed_memory < 0.75 * available_memory:
-            print("Trying to load all the data into memory...")
-            # inputs
-            for stack in self.input_extractor.image_stacks:
-                stack.load()
-            self.input_extractor.close_stack_on_consume = False
-            # targets
-            for stack in self.target_extractor.image_stacks:
-                stack.load()
-            self.target_extractor.close_stack_on_consume = False
+        patch_extractors = [self.input_extractor]
+        if self.target_extractor is not None:
+            patch_extractors.append(self.target_extractor)
 
-            return True
-
-        return False
+        return fit_into_memory(patch_extractors)
 
 
-class PredMsPatchConstr(PatchConstr):
+class PredMsPatchConstr(PatchConstr, Generic[GenericImageStack]):
     """Construct MicroSplit prediction patches.
 
     Parameters
@@ -885,7 +830,7 @@ class PredMsPatchConstr(PatchConstr):
     def __init__(
         self,
         patching_strategy: Patching,
-        input_extractor: PatchExtractor[Any],
+        input_extractor: PatchExtractor[GenericImageStack],
         multiscale_count: int,
     ):
         """Initialize the prediction patch constructor.
@@ -1060,23 +1005,7 @@ class PredMsPatchConstr(PatchConstr):
             `True` if all image stacks were successfully loaded into memory,
             otherwise `False`.
         """
-        needed_memory = sum(
-            [stack.size_in_mb for stack in self.input_extractor.image_stacks]
-        )
-        available_memory = get_available_ram()
-        print(
-            f"needed memory: {needed_memory} MB, "
-            f"available memory: {available_memory} MB"
-        )
-        if needed_memory < 0.75 * available_memory:
-            print("Trying to load all the data into memory...")
-            for stack in self.input_extractor.image_stacks:
-                stack.load()
-            self.input_extractor.close_stack_on_consume = False
-
-            return True
-
-        return False
+        return fit_into_memory([self.input_extractor])
 
 
 def _sample_alphas(
@@ -1209,7 +1138,7 @@ def _construct_uncorrelated_patch(
 
 
 def _extract_lc_patch(
-    extractor: PatchExtractor[ImageStack],
+    extractor: PatchExtractor[GenericImageStack],
     data_idx: int,
     sample_idx: int,
     channels: Sequence[int] | None,
@@ -1292,7 +1221,9 @@ def _extract_lc_patch(
 
 
 def _get_uncorrelated_metadata(
-    target_extractor: PatchExtractor[ImageStack] | Sequence[PatchExtractor[ImageStack]],
+    target_extractor: (
+        PatchExtractor[GenericImageStack] | Sequence[PatchExtractor[GenericImageStack]]
+    ),
     patch_spec: UncorrelatedPatchSpecs,
 ) -> ImageMetadata:
     """Return metadata for an uncorrelated MicroSplit patch.

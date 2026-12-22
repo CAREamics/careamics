@@ -1,20 +1,20 @@
 """Basic patch constructor implementation."""
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Generic
 
 from numpy.typing import NDArray
 
 from careamics.dataset.image_stack import GenericImageStack
 from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.dataset.patching import Patching, PatchSpecs
-from careamics.utils.ram import get_available_ram
 
+from .memory_utils import fit_into_memory
 from .metadata_utils import ImageMetadata, get_image_metadata
 from .patch_constructor import PatchConstr
 
 
-class BasicPatchConstr(PatchConstr):
+class BasicPatchConstr(PatchConstr, Generic[GenericImageStack]):
     """Construct standard CAREamics input and optional target patches.
 
     This constructor can be used for both training and prediction pipelines.
@@ -232,35 +232,13 @@ class BasicPatchConstr(PatchConstr):
             `True` if all image stacks were successfully loaded into memory,
             otherwise `False`.
         """
-        needed_memory = sum(
-            [stack.size_in_mb for stack in self.input_extractor.image_stacks]
-        )
+        patch_extractors = [self.input_extractor]
         if self.target_extractor is not None:
-            needed_memory += sum(
-                [stack.size_in_mb for stack in self.target_extractor.image_stacks]
-            )
-        available_memory = get_available_ram()
-        print(
-            f"needed memory: {needed_memory} MB, "
-            f"available memory: {available_memory} MB"
-        )
-        if needed_memory < 0.75 * available_memory:
-            print("Trying to load all the data into memory...")
-            # inputs
-            for stack in self.input_extractor.image_stacks:
-                stack.load()
-            self.input_extractor.close_stack_on_consume = False
-            # targets
-            if self.target_extractor is not None:
-                for stack in self.target_extractor.image_stacks:
-                    stack.load()
-                self.target_extractor.close_stack_on_consume = False
+            patch_extractors.append(self.target_extractor)
 
-            return True
+        return fit_into_memory(patch_extractors)
 
-        return False
-
-    # Note: this is used by the FileIterSampler
+    # NOTE: this is used by the FileIterSampler
     def get_patch_indices(self, data_idx: int) -> Sequence[int]:
         """
         Get the patch indices will return patches for a specific `image_stack`.
