@@ -57,8 +57,8 @@ class BasicPatchConstr(PatchConstr):
         self.target_extractor = target_extractor
         self.patching_strategy = patching_strategy
         self.channels = channels
-
-        self._loading_to_memory()
+        # try to load all data into memory if possible.
+        self._loaded_to_memory: bool = self._loading_to_memory()
 
     @property
     def n_patches(self):
@@ -94,6 +94,18 @@ class BasicPatchConstr(PatchConstr):
         if self.target_extractor is not None:
             return self.target_extractor.shapes
         return None
+
+    @property
+    def loaded_to_memory(self) -> bool:
+        """Return whether all the data is loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all stacks are loaded into memory, `False` otherwise.
+
+        """
+        return self._loaded_to_memory
 
     def construct_patch(
         self, index: int
@@ -234,11 +246,15 @@ class BasicPatchConstr(PatchConstr):
         )
         if needed_memory < 0.75 * available_memory:
             print("Trying to load all the data into memory...")
-            _stacks = self.input_extractor.image_stacks
-            if self.target_extractor is not None:
-                _stacks.extend(self.target_extractor.image_stacks)
-            for stack in _stacks:
+            # inputs
+            for stack in self.input_extractor.image_stacks:
                 stack.load()
+            self.input_extractor.close_stack_on_consume = False
+            # targets
+            if self.target_extractor is not None:
+                for stack in self.target_extractor.image_stacks:
+                    stack.load()
+                self.target_extractor.close_stack_on_consume = False
 
             return True
 

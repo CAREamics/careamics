@@ -15,6 +15,7 @@ from careamics.dataset.patching import (
     UncorrelatedPatchSpecs,
     is_uncorrelated_specs,
 )
+from careamics.utils.ram import get_available_ram
 
 from .metadata_utils import ImageMetadata, get_image_metadata
 from .patch_constructor import PatchConstr
@@ -87,6 +88,9 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
         self.multiscale_count = multiscale_count
         self.uncorrelated_channel_prob = uncorrelated_channel_prob
 
+        # try to load all data into memory if possible.
+        self._loaded_to_memory: bool = self._loading_to_memory()
+
     @property
     def n_patches(self) -> int:
         """Return the number of available patches.
@@ -119,6 +123,18 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
             Target image shapes.
         """
         return self.target_extractor.shapes
+
+    @property
+    def loaded_to_memory(self) -> bool:
+        """Return whether all the data is loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all stacks are loaded into memory, `False` otherwise.
+
+        """
+        return self._loaded_to_memory
 
     def construct_patch(
         self, index: int
@@ -265,6 +281,33 @@ class MultiChannelTargetMsPatchConstr(PatchConstr):
                 "uncorrelated data has not been implemented."
             )
 
+    def _loading_to_memory(self) -> bool:
+        """Determine if all image stacks can be loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all image stacks were successfully loaded into memory,
+            otherwise `False`.
+        """
+        needed_memory = sum(
+            [stack.size_in_mb for stack in self.target_extractor.image_stacks]
+        )
+        available_memory = get_available_ram()
+        print(
+            f"needed memory: {needed_memory} MB, "
+            f"available memory: {available_memory} MB"
+        )
+        if needed_memory < 0.75 * available_memory:
+            print("Trying to load all the data into memory...")
+            for stack in self.target_extractor.image_stacks:
+                stack.load()
+            self.target_extractor.close_stack_on_consume = False
+
+            return True
+
+        return False
+
 
 # target channels in separate files, synthetic input
 # Corresponds to training-mode-ii in the MicroSplit paper
@@ -338,6 +381,9 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             [patching.n_patches for patching in self.patching_strategies]
         ).item()
 
+        # try to load all data into memory if possible.
+        self._loaded_to_memory: bool = self._loading_to_memory()
+
     @property
     def n_patches(self) -> int:
         """Return the number of available patches.
@@ -375,6 +421,18 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             (shape[0], n_channels, *shape[2:])
             for shape in self.target_extractors[self.principal_channel].shapes
         ]
+
+    @property
+    def loaded_to_memory(self) -> bool:
+        """Return whether all the data is loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all stacks are loaded into memory, `False` otherwise.
+
+        """
+        return self._loaded_to_memory
 
     def construct_patch(
         self, index: int
@@ -505,6 +563,36 @@ class IndependentTargetsMsPatchConstr(PatchConstr):
             "uncorrelated data has not been implemented."
         )
 
+    def _loading_to_memory(self) -> bool:
+        """Determine if all image stacks can be loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all image stacks were successfully loaded into memory,
+            otherwise `False`.
+        """
+        needed_memory = 0
+        for patch_extractor in self.target_extractors:
+            needed_memory += sum(
+                [stack.size_in_mb for stack in patch_extractor.image_stacks]
+            )
+        available_memory = get_available_ram()
+        print(
+            f"needed memory: {needed_memory} MB, "
+            f"available memory: {available_memory} MB"
+        )
+        if needed_memory < 0.75 * available_memory:
+            print("Trying to load all the data into memory...")
+            for patch_extractor in self.target_extractors:
+                for stack in patch_extractor.image_stacks:
+                    stack.load()
+                patch_extractor.close_stack_on_consume = False
+
+            return True
+
+        return False
+
 
 def _validate_independent_target_extractors(
     target_extractors: Sequence[PatchExtractor[Any]],
@@ -594,6 +682,9 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
         self.target_extractor = target_extractor
         self.multiscale_count = multiscale_count
 
+        # try to load all data into memory if possible.
+        self._loaded_to_memory: bool = self._loading_to_memory()
+
     @property
     def n_patches(self) -> int:
         """Return the number of available patches.
@@ -626,6 +717,18 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
             Target image shapes.
         """
         return self.target_extractor.shapes
+
+    @property
+    def loaded_to_memory(self) -> bool:
+        """Return whether all the data is loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all stacks are loaded into memory, `False` otherwise.
+
+        """
+        return self._loaded_to_memory
 
     def construct_patch(
         self, index: int
@@ -729,6 +832,41 @@ class PairedInputTargetMsPatchConstr(PatchConstr):
         """
         return self.patching_strategy.get_patch_indices(data_idx)
 
+    def _loading_to_memory(self) -> bool:
+        """Determine if all image stacks can be loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all image stacks were successfully loaded into memory,
+            otherwise `False`.
+        """
+        needed_memory = sum(
+            [stack.size_in_mb for stack in self.input_extractor.image_stacks]
+        )
+        needed_memory += sum(
+            [stack.size_in_mb for stack in self.target_extractor.image_stacks]
+        )
+        available_memory = get_available_ram()
+        print(
+            f"needed memory: {needed_memory} MB, "
+            f"available memory: {available_memory} MB"
+        )
+        if needed_memory < 0.75 * available_memory:
+            print("Trying to load all the data into memory...")
+            # inputs
+            for stack in self.input_extractor.image_stacks:
+                stack.load()
+            self.input_extractor.close_stack_on_consume = False
+            # targets
+            for stack in self.target_extractor.image_stacks:
+                stack.load()
+            self.target_extractor.close_stack_on_consume = False
+
+            return True
+
+        return False
+
 
 class PredMsPatchConstr(PatchConstr):
     """Construct MicroSplit prediction patches.
@@ -765,6 +903,9 @@ class PredMsPatchConstr(PatchConstr):
         self.input_extractor = input_extractor
         self.multiscale_count = multiscale_count
 
+        # try to load all data into memory if possible.
+        self._loaded_to_memory: bool = self._loading_to_memory()
+
     @property
     def n_patches(self) -> int:
         """Return the number of available patches.
@@ -797,6 +938,18 @@ class PredMsPatchConstr(PatchConstr):
             Prediction datasets do not have target images.
         """
         return None
+
+    @property
+    def loaded_to_memory(self) -> bool:
+        """Return whether all the data is loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all stacks are loaded into memory, `False` otherwise.
+
+        """
+        return self._loaded_to_memory
 
     def construct_patch(self, index: int) -> tuple[NDArray[Any], None, PatchSpecs]:
         """Construct the input patch for prediction.
@@ -877,7 +1030,7 @@ class PredMsPatchConstr(PatchConstr):
         """
         return None
 
-    # Note: this is used by the FileIterSampler
+    # NOTE: this is used by the FileIterSampler
     def get_patch_indices(self, data_idx: int) -> Sequence[int]:
         """
         Get the patch indices will return patches for a specific `image_stack`.
@@ -897,6 +1050,33 @@ class PredMsPatchConstr(PatchConstr):
             given `data_idx`.
         """
         return self.patching_strategy.get_patch_indices(data_idx)
+
+    def _loading_to_memory(self) -> bool:
+        """Determine if all image stacks can be loaded into memory.
+
+        Returns
+        -------
+        bool
+            `True` if all image stacks were successfully loaded into memory,
+            otherwise `False`.
+        """
+        needed_memory = sum(
+            [stack.size_in_mb for stack in self.input_extractor.image_stacks]
+        )
+        available_memory = get_available_ram()
+        print(
+            f"needed memory: {needed_memory} MB, "
+            f"available memory: {available_memory} MB"
+        )
+        if needed_memory < 0.75 * available_memory:
+            print("Trying to load all the data into memory...")
+            for stack in self.input_extractor.image_stacks:
+                stack.load()
+            self.input_extractor.close_stack_on_consume = False
+
+            return True
+
+        return False
 
 
 def _sample_alphas(
