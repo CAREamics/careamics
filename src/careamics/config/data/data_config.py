@@ -523,7 +523,7 @@ class DataConfig(BaseModel, Generic[AugmentationT]):
     `num_workers`. Automatically detected based on the current platform:
     0 on Windows and macOS, `min(cpu_count - 1, 4)` on Linux."""
 
-    seed: int = Field(default_factory=generate_random_seed, gt=0)
+    seed: int = Field(default_factory=generate_random_seed, ge=0)
     """Random seed for reproducibility. If not specified, a random seed is generated."""
 
     @field_validator("axes", "target_axes")
