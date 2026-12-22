@@ -35,11 +35,10 @@ def create_tilt_axis_split(
     one patch. Validation patches are selected among the grid patches that fit
     entirely within the slab and for which `is_excluded` is not `True`.
 
-    When `n_val_patches` is given, that many patches are drawn from the slab,
-    distributed across samples in proportion to their number of candidate patches.
-    If `is_background` is given, patches classified as background are only drawn
-    when there are not enough other candidates. Slab patches that are not selected
-    for validation remain excluded from training.
+    When `n_val_patches` is given, that many patches are drawn uniformly from the
+    candidates of all samples. If `is_background` is given, patches classified as
+    background are only drawn when there are not enough other candidates. Slab
+    patches that are not selected for validation remain excluded from training.
 
     Parameters
     ----------
@@ -293,12 +292,11 @@ def _sample_grid_coords(
     n_patches: int,
     rng: np.random.Generator,
 ) -> dict[SampleID, list[GridCoord]]:
-    """Sample grid coordinates without replacement across samples.
+    """Sample grid coordinates uniformly without replacement across all samples.
 
-    Each draw selects a sample with probability proportional to its number of
-    remaining grid coordinates. Grid coordinates are then drawn uniformly within each
-    sample. If there are fewer grid coordinates than `n_patches`, all of them are
-    returned.
+    Every grid coordinate has the same probability of being selected, regardless of
+    the sample it belongs to. If there are fewer grid coordinates than `n_patches`,
+    all of them are returned.
 
     Parameters
     ----------
@@ -312,23 +310,22 @@ def _sample_grid_coords(
     Returns
     -------
     dict of {SampleID: list of GridCoord}
-        Sampled grid coordinates for each sample.
+        Sampled grid coordinates for each sample, with an entry for every sample.
     """
-    remaining = np.array([len(coords) for coords in grid_coords.values()], dtype=int)
-    if n_patches >= remaining.sum():
+    all_coords: list[tuple[SampleID, GridCoord]] = []
+    for sample_id, coords in grid_coords.items():
+        for grid_coord in coords:
+            all_coords.append((sample_id, grid_coord))
+
+    if n_patches >= len(all_coords):
         return {sample_id: list(coords) for sample_id, coords in grid_coords.items()}
 
-    n_selected = np.zeros_like(remaining)
-    for _ in range(n_patches):
-        probs = remaining / remaining.sum()
-        sampled_idx = rng.choice(np.arange(len(remaining)), p=probs)
-        n_selected[sampled_idx] += 1
-        remaining[sampled_idx] -= 1
-
-    selected: dict[SampleID, list[GridCoord]] = {}
-    for (sample_id, coords), n in zip(grid_coords.items(), n_selected, strict=True):
-        coord_indices = rng.choice(len(coords), n, replace=False)
-        selected[sample_id] = [coords[coord_idx] for coord_idx in coord_indices]
+    selected: dict[SampleID, list[GridCoord]] = {
+        sample_id: [] for sample_id in grid_coords
+    }
+    for idx in rng.choice(len(all_coords), n_patches, replace=False):
+        sample_id, grid_coord = all_coords[idx]
+        selected[sample_id].append(grid_coord)
     return selected
 
 
@@ -373,8 +370,8 @@ def create_val_split(
     Create patching strategies for training and validation.
 
     Validation patches are grid patches that lie entirely within the image and for
-    which `is_excluded` is not `True`. They are distributed across samples in
-    proportion to their number of candidate patches. If `is_background` is given,
+    which `is_excluded` is not `True`. They are drawn uniformly from the candidates
+    of all samples. If `is_background` is given,
     patches classified as background are only selected when there are not enough
     other candidates.
 
