@@ -2,15 +2,15 @@
 # --8<-- [start:data-config]
 from collections.abc import Sequence
 from pathlib import Path
-import h5py
 
+import h5py
 import numpy as np
 from numpy.typing import DTypeLike, NDArray
 
 from careamics import CAREamist, ImageStackLoading
 from careamics.config import create_n2v_config
-from careamics.utils.reshape_array import reshape_patch, get_patch_slices, AxesTransform
 from careamics.dataset.image_stack.image_utils import pad_patch
+from careamics.utils.reshape_array import AxesTransform, get_patch_slices, reshape_patch
 
 DATA_PATH = Path("data")
 DATA_PATH.mkdir(exist_ok=True)
@@ -67,6 +67,14 @@ class HDF5ImageStack:
     @property
     def source(self) -> str:  # (1)!
         return "#".join([self._image_data.file.filename, str(self._image_data.name)])
+
+    @property
+    def size_in_mb(self) -> float:
+        return self._image_data.nbytes / (1024**2)
+
+    def load(self):
+        # Load the entire image data into memory
+        _ = self._image_data[:]
 
     def extract_patch(
         self,

@@ -115,10 +115,13 @@ class FileImageStack:
             A patch of the image data from a particular sample with dimensions C(Z)YX.
         """
         if self._data is None:
-            raise ValueError(
-                "Cannot extract patch because data has not been loaded from "
-                f"'{self.source}', the `load` method must be called first."
-            )
+            try:
+                self.load()
+            except Exception as e:
+                raise ValueError(
+                    "Cannot extract patch because data has not been loaded from "
+                    f"'{self.source}', the `load` method has failed."
+                ) from e
 
         if (coord_dims := len(coords)) != (patch_dims := len(patch_size)):
             raise ValueError(
@@ -137,6 +140,9 @@ class FileImageStack:
                         f"parameter in the configuration for erroneous channel "
                         f"indices."
                     )
+
+        if self._data is None:
+            raise ValueError("Data must be loaded before extracting a patch.")
 
         patch_data = self._data[
             (
@@ -158,8 +164,9 @@ class FileImageStack:
 
     def load(self):
         """Load the data stored in a file."""
-        data = self.read_func(self.source)
-        self._data = reshape_array(data, self.axes).astype(np.float32, copy=False)
+        if not self.is_loaded:
+            data = self.read_func(self.source)
+            self._data = reshape_array(data, self.axes).astype(np.float32, copy=False)
 
     # TODO: maybe this should be called something else
     def close(self):
@@ -199,6 +206,19 @@ class FileImageStack:
             Axis order string (e.g. STCZYX).
         """
         return self.axes
+
+    @property
+    def size_in_mb(self) -> float:
+        """Size of the data in memory in megabytes.
+
+        Returns
+        -------
+        float
+            Size of the data in memory in megabytes.
+        """
+        if self._data is None:
+            return self.source.stat().st_size / (1024**2)
+        return self._data.nbytes / (1024**2)
 
     @classmethod
     def from_tiff(

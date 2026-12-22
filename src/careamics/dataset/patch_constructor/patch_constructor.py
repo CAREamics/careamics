@@ -28,6 +28,11 @@ class PatchConstr(Protocol):
         """Return target image shapes, if targets exist."""
         ...
 
+    @property
+    def loaded_to_memory(self) -> bool:
+        """Return whether all the data is loaded into memory."""
+        ...
+
     def construct_patch(
         self, index: int
     ) -> tuple[NDArray[Any], NDArray[Any] | None, PatchSpecs]:

@@ -3,10 +3,9 @@
 import psutil
 
 
-# TODO only used in compat, but we should use it for loading files in memory
-def get_ram_size() -> int:
+def get_available_ram() -> int:
     """
-    Get RAM size in mbytes.
+    Get available RAM size in mbytes.
 
     Returns
     -------

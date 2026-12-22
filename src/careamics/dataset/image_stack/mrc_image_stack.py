@@ -189,6 +189,19 @@ class MrcImageStack:
         """
         return self._mrc is not None
 
+    @property
+    def size_in_mb(self) -> float:
+        """Size of the data in memory in megabytes.
+
+        Returns
+        -------
+        float
+            Size of the data in memory in megabytes.
+        """
+        return (
+            np.prod(self._original_data_shape) * self._data_dtype.itemsize / (1024**2)
+        )
+
     def load(self) -> None:
         """Open the MRC file as a read-only memory map.
 
@@ -198,11 +211,19 @@ class MrcImageStack:
             This method opens the map in place.
         """
         if self._mrc is None:
-            self._mrc = mrcfile.mmap(
-                self._source,
-                mode="r",
-                permissive=True,
-            )
+            try:
+                self._mrc = mrcfile.open(
+                    self._source,
+                    mode="r",
+                    permissive=True,
+                )
+            except MemoryError:
+                print("MemoryError: falling back to memory-mapped mode.")
+                self._mrc = mrcfile.mmap(
+                    self._source,
+                    mode="r",
+                    permissive=True,
+                )
 
     # TODO currently no mechanism to close the images
     # - make sure it is compatible with num_workers>0

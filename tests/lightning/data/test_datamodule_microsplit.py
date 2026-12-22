@@ -245,7 +245,7 @@ def test_sampler_for_non_in_memory_tiff(tmp_path: Path) -> None:
         target_paths.append(target_path)
 
     datamodule = CareamicsDataModule(
-        _config(data_type="tiff", in_memory=False),
+        _config(data_type="tiff"),
         train_data=input_paths,
         train_data_target=target_paths,
         val_data=input_paths,
@@ -254,5 +254,9 @@ def test_sampler_for_non_in_memory_tiff(tmp_path: Path) -> None:
 
     datamodule.setup("fit")
 
-    assert isinstance(datamodule._sampler("train"), GroupedIndexSampler)
+    assert datamodule.train_dataset is not None
+    train_fully_loaded = datamodule.train_dataset.patch_constructor.loaded_to_memory
+    if not train_fully_loaded:
+        assert isinstance(datamodule._sampler("train"), GroupedIndexSampler)
+
     assert next(iter(datamodule.train_dataloader())) is not None

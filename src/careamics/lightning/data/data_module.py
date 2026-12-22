@@ -418,24 +418,26 @@ class CareamicsDataModule(L.LightningDataModule):
             Sampler for TIFF non-in-memory, else None.
         """
         sampler: GroupedIndexSampler | None
-        rng = np.random.default_rng(self.config.seed)
-        if not self.config.in_memory and self.config.data_type == SupportedData.TIFF:
-            match dataset:
-                case "train":
-                    ds = self.train_dataset
-                case "val":
-                    ds = self.val_dataset
-                case "predict":
-                    ds = self.predict_dataset
-                case _:
-                    raise (
-                        f"Unrecognized dataset '{dataset}', should be one of 'train', "
-                        "'val' or 'predict'."
-                    )
-            assert ds is not None
+        match dataset:
+            case "train":
+                ds = self.train_dataset
+            case "val":
+                ds = self.val_dataset
+            case "predict":
+                ds = self.predict_dataset
+            case _:
+                raise ValueError(
+                    f"Unrecognized dataset '{dataset}', should be one of 'train', "
+                    "'val' or 'predict'."
+                )
+        assert ds is not None
+        fully_loaded = ds.patch_constructor.loaded_to_memory
+        if not fully_loaded and self.config.data_type == SupportedData.TIFF:
+            rng = np.random.default_rng(self.config.seed)
             sampler = GroupedIndexSampler.from_dataset(ds, rng=rng)
         else:
             sampler = None
+
         return sampler
 
     def _record_val_patch_specs(self) -> list[dict[str, Any]]:

@@ -19,13 +19,12 @@ from careamics.dataset.image_stack_loader import (
     load_arrays,
     load_custom_file,
     load_czis,
-    load_iter_tiff,
     load_mrcs,
     load_tiffs,
     load_zarrs,
 )
 from careamics.dataset.patch_constructor import BasicPatchConstr
-from careamics.dataset.patch_extractor import LimitFilesPatchExtractor, PatchExtractor
+from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.dataset.patching import StratifiedPatching, create_patching
 from careamics.image_io.read import ReadFunc
 from careamics.models.constraints import (
@@ -138,19 +137,13 @@ def create_dataset(
     """
     image_stack_loader = select_image_stack_loader(
         data_type=SupportedData(config.data_type),
-        in_memory=config.in_memory,
         loading=loading,
     )
-    patch_extractor_type = select_patch_extractor_type(
-        data_type=SupportedData(config.data_type), in_memory=config.in_memory
-    )
-    input_extractor = init_patch_extractor(
-        patch_extractor_type, image_stack_loader, inputs, config.axes
-    )
+    input_extractor = init_patch_extractor(image_stack_loader, inputs, config.axes)
     target_axes = config.target_axes or config.axes
     if targets is not None:
         target_extractor = init_patch_extractor(
-            patch_extractor_type, image_stack_loader, targets, target_axes
+            image_stack_loader, targets, target_axes
         )
     else:
         target_extractor = None
@@ -215,26 +208,18 @@ def create_train_dataset(
     # init dataset components
     image_stack_loader = select_image_stack_loader(
         data_type=SupportedData(config.data_type),
-        in_memory=config.in_memory,
         loading=loading,
     )
-    patch_extractor_type = select_patch_extractor_type(
-        data_type=SupportedData(config.data_type), in_memory=config.in_memory
-    )
-    input_extractor = init_patch_extractor(
-        patch_extractor_type, image_stack_loader, inputs, config.axes
-    )
+    input_extractor = init_patch_extractor(image_stack_loader, inputs, config.axes)
     target_axes = config.target_axes or config.axes
     if targets is not None:
         target_extractor = init_patch_extractor(
-            patch_extractor_type, image_stack_loader, targets, target_axes
+            image_stack_loader, targets, target_axes
         )
     else:
         target_extractor = None
     if masks is not None:
-        mask_extractor = init_patch_extractor(
-            patch_extractor_type, image_stack_loader, masks, config.axes
-        )
+        mask_extractor = init_patch_extractor(image_stack_loader, masks, config.axes)
     else:
         mask_extractor = None
 
@@ -532,7 +517,6 @@ def create_pred_dataset(
 
 
 def init_patch_extractor(
-    patch_extractor: type[PatchExtractor],
     image_stack_loader: ImageStackLoader[..., GenericImageStack],
     source: Any,
     axes: str,
@@ -541,8 +525,6 @@ def init_patch_extractor(
 
     Parameters
     ----------
-    patch_extractor : type[PatchExtractor]
-        The PatchExtractor class to instantiate (e.g. PatchExtractor).
     image_stack_loader : ImageStackLoader
         Callable that takes (source, axes) and returns a list of image stacks.
     source : Any
@@ -556,39 +538,11 @@ def init_patch_extractor(
         The constructed patch extractor instance.
     """
     image_stacks = image_stack_loader(source, axes)
-    return patch_extractor(image_stacks)
-
-
-def select_patch_extractor_type(
-    data_type: SupportedData,
-    in_memory: bool,
-) -> type[PatchExtractor]:
-    """Select the appropriate PatchExtractor type based on data type and memory mode.
-
-    If `in_memory` is True, or `data_type` is ZARR or CZI, the standard
-    `PatchExtractor` is selected, otherwise the `LimitFilesPatchExtractor` will be used.
-
-    Parameters
-    ----------
-    data_type : SupportedData
-        The type of data being handled.
-    in_memory : bool
-        Indicates whether data is to be loaded into memory.
-
-    Returns
-    -------
-    type[PatchExtractor]
-        The selected PatchExtractor type.
-    """
-    if not in_memory and data_type in (SupportedData.TIFF, SupportedData.CUSTOM):
-        return LimitFilesPatchExtractor
-    else:
-        return PatchExtractor
+    return PatchExtractor(image_stacks)
 
 
 def select_image_stack_loader(
     data_type: SupportedData,
-    in_memory: bool,
     loading: ReadFuncLoading | ImageStackLoading | None = None,
 ) -> ImageStackLoader[..., ImageStack]:
     """Select image stack loader function for the given data type and loading options.
@@ -597,8 +551,6 @@ def select_image_stack_loader(
     ----------
     data_type : SupportedData
         The type of data (array, tiff, zarr, czi, custom).
-    in_memory : bool
-        Whether to load full data into memory (True) or use lazy loading.
     loading : ReadFuncLoading or ImageStackLoading or None, optional
         Custom loading spec, required when data_type is custom.
 
@@ -611,10 +563,7 @@ def select_image_stack_loader(
         case SupportedData.ARRAY:
             return load_arrays
         case SupportedData.TIFF:
-            if in_memory:
-                return load_tiffs
-            else:
-                return load_iter_tiff
+            return load_tiffs
         case SupportedData.CUSTOM:
             match loading:
                 case ReadFuncLoading(read_func, read_kwargs):
@@ -632,13 +581,10 @@ def select_image_stack_loader(
                         "custom image stack loader must be provided."
                     )
         case SupportedData.ZARR:
-            # TODO: in_memory or not
             return load_zarrs
         case SupportedData.MRC:
-            # TODO: in_memory or not
             return load_mrcs
         case SupportedData.CZI:
-            # TODO: in_memory or not
             return load_czis
         case _:
             raise NotImplementedError(
