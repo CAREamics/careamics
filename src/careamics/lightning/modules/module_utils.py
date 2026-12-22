@@ -104,7 +104,21 @@ def load_noise_model_from_checkpoint(
     payload = checkpoint.get(NOISE_MODEL_CKPT_KEY)
     if payload is None:
         return None
-    return MultiChannelNoiseModel.from_config(MultiChannelNMConfig(**payload))
+
+    # TODO remove backward compatibility once all models have been resaved
+    # older checkpoints store a `model_type`, and `min_var` under the name `min_sigma`
+    # code can be simplified once we remove the backward compatibility
+    renamed = {"min_sigma": "min_var"}
+    noise_models = [
+        {renamed.get(k, k): v for k, v in nm.items() if k != "model_type"}
+        for nm in payload["noise_models"]
+    ]
+    return MultiChannelNoiseModel.from_config(
+        MultiChannelNMConfig(
+            noise_models=noise_models,
+            channel_indices=payload.get("channel_indices"),
+        )
+    )
 
 
 def log_training_stats(module: L.LightningModule, loss: Any, batch_size: int) -> None:

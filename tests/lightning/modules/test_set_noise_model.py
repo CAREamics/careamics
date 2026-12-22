@@ -19,6 +19,10 @@ from careamics.config.losses import MicroSplitLossConfig
 from careamics.config.noise_model import GaussianMixtureNMConfig, MultiChannelNMConfig
 from careamics.lightning.modules.hdn_module import HDNModule
 from careamics.lightning.modules.microsplit_module import MicroSplitModule
+from careamics.lightning.modules.module_utils import (
+    load_noise_model_from_checkpoint,
+    save_noise_model_to_checkpoint,
+)
 from careamics.noise_model import MultiChannelNoiseModel
 
 pytestmark = pytest.mark.lvae
@@ -33,7 +37,7 @@ def _multichannel_nm(n_channels: int, seed: int = 0) -> MultiChannelNoiseModel:
             n_coeff=2,
             min_signal=0.0,
             max_signal=1.0,
-            min_sigma=0.1,
+            min_var=0.1,
             channel_index=i,
             weight=rng.random((6, 2)),
         )
@@ -185,3 +189,19 @@ def test_microsplit_checkpoint_without_noise_model_has_no_key(tmp_path: Path):
     restored = MicroSplitModule.load_from_checkpoint(ckpt_path, map_location="cpu")
 
     assert restored._raw_noise_model is None
+
+
+def test_load_noise_model_from_old_checkpoint():
+    """Checkpoints storing `model_type` and `min_sigma` can still be loaded."""
+    nm = _multichannel_nm(2)
+    checkpoint = {}
+    save_noise_model_to_checkpoint(nm, checkpoint)
+    for nm_config in checkpoint["noise_model"]["noise_models"]:
+        nm_config["model_type"] = "GaussianMixtureNoiseModel"
+        nm_config["min_sigma"] = nm_config.pop("min_var")
+
+    restored = load_noise_model_from_checkpoint(checkpoint)
+
+    assert restored.nmodel_0.min_var == nm.nmodel_0.min_var
+    torch.testing.assert_close(restored.nmodel_0.weight, nm.nmodel_0.weight)
+    torch.testing.assert_close(restored.nmodel_1.weight, nm.nmodel_1.weight)

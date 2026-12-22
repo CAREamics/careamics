@@ -109,18 +109,9 @@ class MultiChannelNoiseModel(nn.Module):
         -------
         MultiChannelNoiseModel
             The assembled multi-channel noise model.
-
-        Raises
-        ------
-        NotImplementedError
-            If a configured noise model type is not supported.
         """
         noise_models = []
         for nm_config in config.noise_models:
-            if nm_config.model_type != "GaussianMixtureNoiseModel":
-                raise NotImplementedError(
-                    f"Model {nm_config.model_type} is not implemented"
-                )
             noise_models.append(GaussianMixtureNoiseModel(nm_config))
         return cls(noise_models)
 
@@ -140,7 +131,7 @@ class MultiChannelNoiseModel(nn.Module):
                     weight=nm.weight.detach().cpu().numpy(),
                     min_signal=float(nm.min_signal.item()),
                     max_signal=float(nm.max_signal.item()),
-                    min_sigma=float(nm.min_sigma.item()),
+                    min_var=float(nm.min_var.item()),
                     n_gaussian=nm.n_gaussian,
                     n_coeff=nm.n_coeff,
                     channel_index=ch_idx,

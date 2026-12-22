@@ -1,6 +1,10 @@
 """Architecture model validators."""
 
-from careamics.config.architectures import UNetConfig
+from typing import TypeVar
+
+from careamics.config.architectures import LVAEConfig, UNetConfig
+
+ModelT = TypeVar("ModelT", UNetConfig, LVAEConfig)
 
 
 def model_without_n2v2(model: UNetConfig) -> UNetConfig:
@@ -57,17 +61,17 @@ def model_without_final_activation(model: UNetConfig) -> UNetConfig:
     return model
 
 
-def model_matching_in_out_channels(model: UNetConfig) -> UNetConfig:
-    """Validate that the UNet model has the same number of channel inputs and outputs.
+def model_matching_in_out_channels(model: ModelT) -> ModelT:
+    """Validate that the model has the same number of channel inputs and outputs.
 
     Parameters
     ----------
-    model : UNetConfig
+    model : UNetConfig or LVAEConfig
         Model to validate.
 
     Returns
     -------
-    UNetConfig
+    UNetConfig or LVAEConfig
         Validated model.
 
     Raises
@@ -75,10 +79,12 @@ def model_matching_in_out_channels(model: UNetConfig) -> UNetConfig:
     ValueError
         If the model has different number of input and output channels.
     """
-    if model.num_classes != model.in_channels:
+    n_in = model.get_num_input_channels()
+    n_out = model.get_num_output_channels()
+    if n_in != n_out:
         raise ValueError(
-            "The algorithm requires the same number of input and output channels. "
-            "Make sure that `in_channels` and `num_classes` are equal."
+            f"The algorithm requires the same number of input and output channels "
+            f"(got {n_in} input and {n_out} output channels)."
         )
 
     return model

@@ -16,7 +16,7 @@ from careamics.config.validators import (
     lvae_conv_strides_valid,
     lvae_depth_valid,
     lvae_spatial_shape_valid,
-    model_with_single_output_channel,
+    model_matching_in_out_channels,
     model_without_multiscale,
     predict_logvar_consistent,
 )
@@ -42,7 +42,7 @@ class HDNAlgorithm(BaseModel):
     model: Annotated[
         LVAEConfig,
         AfterValidator(model_without_multiscale),
-        AfterValidator(model_with_single_output_channel),
+        AfterValidator(model_matching_in_out_channels),
         AfterValidator(lvae_conv_strides_valid),
         AfterValidator(lvae_spatial_shape_valid),
         AfterValidator(lvae_depth_valid),

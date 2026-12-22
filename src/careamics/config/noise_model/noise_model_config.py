@@ -1,7 +1,7 @@
 """Noise models config."""
 
 from pathlib import Path
-from typing import Annotated, Literal, Self, Union
+from typing import Annotated, Self, Union
 
 import numpy as np
 from pydantic import (
@@ -15,9 +15,6 @@ from pydantic import (
 
 from .serializers import array_to_json, to_numpy
 
-# TODO: this is a temporary solution to serialize and deserialize array fields
-# in pydantic models. Specifically, the aim is to enable saving and loading configs
-# with such arrays to/from JSON files during, resp., training and evaluation.
 Array = Annotated[
     np.ndarray,
     PlainSerializer(array_to_json, return_type=str),
@@ -27,35 +24,28 @@ Array = Annotated[
 and deserialize them back to arrays."""
 
 
-# TODO: add histogram-based noise model
-
-
-# TODO I rogued added the following changes:
-# - removed torch.Tensor as a type for the weights
-# - removed the ConfigDict options `protected_namespace=()` and `extra="allow"`
 class GaussianMixtureNMConfig(BaseModel):
     """Gaussian mixture noise model configuration.
 
     Weights can be loaded from a previously saved `.npz` file using the
     `from_npz` classmethod, which populates the `weight`, `min_signal`,
-    `max_signal`, and `min_sigma` fields directly.
+    `max_signal`, and `min_var` fields directly.
     """
 
     model_config = ConfigDict(
         validate_assignment=True,
         arbitrary_types_allowed=True,
+        extra="forbid",
     )
-
-    model_type: Literal["GaussianMixtureNoiseModel"] = "GaussianMixtureNoiseModel"
 
     weight: Array | None = None
     """A [3*n_gaussian, n_coeff] sized array containing the values of the weights
     describing the GMM noise model, with each row corresponding to one
-    parameter of each gaussian, namely [mean, standard deviation and weight].
+    parameter of each gaussian, namely [mean, variance and weight].
     Specifically, rows are organized as follows:
     - first n_gaussian rows correspond to the means
-    - next n_gaussian rows correspond to the weights
-    - last n_gaussian rows correspond to the standard deviations
+    - next n_gaussian rows correspond to the variances (log of the coefficients)
+    - last n_gaussian rows correspond to the weights (before softmax normalization)
     If `weight=None`, the weight array is initialized using the `min_signal`
     and `max_signal` parameters."""
 
@@ -73,9 +63,9 @@ class GaussianMixtureNMConfig(BaseModel):
     max_signal: float = Field(default=1.0, ge=0.0)
     """Maximum signal intensity expected in the image."""
 
-    min_sigma: float = Field(default=200.0, ge=0.0)
-    """Minimum value of `standard deviation` allowed in the GMM.
-    All values of `standard deviation` below this are clamped to this value."""
+    min_var: float = Field(default=200.0, ge=0.0)
+    """Minimum variance allowed for each gaussian, in squared intensity units.
+    Variances below this value are clamped to it."""
 
     tol: float = Field(default=1e-10)
     """Tolerance used in the computation of the noise model likelihood."""
@@ -113,6 +103,10 @@ class GaussianMixtureNMConfig(BaseModel):
             raise ValueError(f"Path {path} must point to a file.")
         params = np.load(path)
         weight_key = "trained_weight" if "trained_weight" in params else "weight"
+
+        # TODO remove backward compatibility once we have all MSplit noise model resaved
+        # note: files saved by older versions use `min_sigma` for the minimum variance
+        min_var_key = "min_var" if "min_var" in params else "min_sigma"
         channel_index = (
             int(params["channel_index"]) if "channel_index" in params else None
         )
@@ -120,7 +114,7 @@ class GaussianMixtureNMConfig(BaseModel):
             weight=params[weight_key],
             min_signal=params["min_signal"].item(),
             max_signal=params["max_signal"].item(),
-            min_sigma=params["min_sigma"].item(),
+            min_var=params[min_var_key].item(),
             channel_index=channel_index,
         )
 
@@ -137,6 +131,7 @@ class MultiChannelNMConfig(BaseModel):
     """
 
     model_config = ConfigDict(validate_assignment=True)
+
     noise_models: list[GaussianMixtureNMConfig]
     """List of noise models, one for each target channel."""
 

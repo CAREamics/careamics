@@ -22,9 +22,7 @@ def test_pn2v_loss_basic(tmp_path: Path, create_dummy_noise_model):
     masks = torch.randint(0, 2, (batch_size, 1, height, width)).float()
 
     # Create a noise model config
-    nm_config = GaussianMixtureNMConfig(
-        model_type="GaussianMixtureNoiseModel", path=tmp_path / "dummy_noise_model.npz"
-    )
+    nm_config = GaussianMixtureNMConfig.from_npz(tmp_path / "dummy_noise_model.npz")
 
     # TODO Create noise model (we'll need to mock this properly)
     # For now, create a simple mock
