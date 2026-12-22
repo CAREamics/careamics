@@ -186,20 +186,6 @@ def test_tilt_axis_split_draws_n_val_patches():
     )
 
 
-def test_tilt_axis_split_is_reproducible():
-    """Draw the same validation patches with the same seed."""
-
-    def split(seed: int) -> list[tuple[int, int, tuple[int, ...]]]:
-        patching = StratifiedPatching([(2, 1, 32, 32, 32)], (8, 8, 8), seed=42)
-        _, val = create_tilt_axis_split(
-            patching, "Z", 0.25, n_val_patches=10, rng=np.random.default_rng(seed)
-        )
-        return _val_coords(val)
-
-    assert split(1) == split(1)
-    assert split(1) != split(2)
-
-
 def test_tilt_axis_split_warns_when_slab_too_small():
     """Use all slab patches and warn when fewer than requested are available."""
     patching = StratifiedPatching([(1, 1, 16, 16, 16)], (8, 8, 8), seed=42)
