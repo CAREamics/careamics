@@ -16,7 +16,6 @@ from careamics.dataset.factory.filter_bg import (
     filter_background_with_mask,
 )
 from careamics.dataset.image_stack_loader import load_arrays
-from careamics.dataset.patch_extractor import PatchExtractor
 from careamics.dataset.patching import StratifiedPatching
 
 
@@ -48,7 +47,7 @@ def test_filter_background(
         coverage=(1 / (2**ndims)),
     )
 
-    patch_extractor = init_patch_extractor(PatchExtractor, load_arrays, data, axes)
+    patch_extractor = init_patch_extractor(load_arrays, data, axes)
     patching = StratifiedPatching(
         patch_extractor.shapes, patch_size=patch_size, seed=42
     )
@@ -84,7 +83,7 @@ def test_filter_background_w_mask(
 
     # set up components
     background_prob = 0.1
-    mask_extractor = init_patch_extractor(PatchExtractor, load_arrays, masks, axes)
+    mask_extractor = init_patch_extractor(load_arrays, masks, axes)
     mask_filter_config = MaskPatchFilterConfig(
         coverage=(1 / 2**ndims), filtered_patch_prob=background_prob
     )

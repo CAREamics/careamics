@@ -17,14 +17,6 @@ def test_extract_patch(tmp_path: Path):
 
     image_stack = FileImageStack.from_tiff(path, axes)
 
-    # extract patch should raise an error if the image stack is not loaded
-    with pytest.raises(ValueError):
-        image_stack.extract_patch(
-            sample_idx=0, channels=None, coords=(4, 8), patch_size=(16, 16)
-        )
-
-    # call load & extract patch
-    image_stack.load()
     patch = image_stack.extract_patch(
         sample_idx=0, channels=None, coords=(4, 8), patch_size=(16, 16)
     )
