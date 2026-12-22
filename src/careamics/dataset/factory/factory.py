@@ -66,11 +66,10 @@ class ImageStackLoading:
 
 Loading = ReadFuncLoading | ImageStackLoading | None
 """
-The type of loading used for custom data. `ReadFuncLoading` is the use of
-a simple function that will load full images into memory.
-`ImageStackLoading` is for custom chunked or memory-mapped next-generation
-file formats enabling  single patches to be read from disk at a time.
-If the data type is not custom `loading` should be `None`.
+The type of loading used for custom data. `ReadFuncLoading` is the use of a simple
+function that will load full images into memory. `ImageStackLoading` is for custom
+chunked or memory-mapped next-generation file formats enabling  single patches to be
+read from disk at a time. If the data type is not custom `loading` should be `None`.
 """
 
 

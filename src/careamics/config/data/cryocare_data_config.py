@@ -69,7 +69,7 @@ class CryoCAREDataConfig(DataConfig[CryoCAREAugs]):
     """CryoCARE-specific augmentations. This parameter is automatically populated and
     cannot be set by users. Any supplied value will be overwritten."""
 
-    n_val_patches: int = Field(default=50, ge=20)
+    n_val_patches: int = Field(default=50, ge=1)
     """The number of validation patches drawn from the validation region along the
     `tilt_axis`. If the region contains fewer patches, all of them are used."""
 

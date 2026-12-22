@@ -11,6 +11,7 @@ from careamics.dataset.patching import (
     StratifiedPatching,
 )
 
+# definitions used to make reading the code easier
 SampleID = tuple[int, int]
 """Tuple of (data_idx, sample_idx)."""
 
@@ -72,7 +73,7 @@ def create_tilt_axis_split(
     axis_idx = "ZYX".index(tilt_axis)
 
     all_grid_coords = stratified_patching.get_all_grid_coords()
-    candidates: dict[SampleID, list[GridCoord]] = {}
+    val_candidates: dict[SampleID, list[GridCoord]] = {}
 
     # loop over files
     for data_idx, data_shape in enumerate(stratified_patching.data_shapes):
@@ -91,21 +92,22 @@ def create_tilt_axis_split(
         for sample_idx in range(data_shape[0]):
             sample_id = (data_idx, sample_idx)
             train_excluded_coords: list[GridCoord] = []
-            candidates[sample_id] = []
+            val_candidates[sample_id] = []
 
             for grid_coord in all_grid_coords[sample_id]:
+                # above cutoff, kept in training
                 if grid_coord[axis_idx] >= grid_cutoff:
                     continue
-
                 train_excluded_coords.append(grid_coord)
+
                 # patches overlapping the image boundary cannot be validation patches
                 if all(
-                    (grid + 1) * size <= length
-                    for grid, size, length in zip(
+                    (grid + 1) * p_size <= dim_size
+                    for grid, p_size, dim_size in zip(
                         grid_coord, patch_size, spatial_shape, strict=True
                     )
                 ):
-                    candidates[sample_id].append(grid_coord)
+                    val_candidates[sample_id].append(grid_coord)
 
             stratified_patching.exclude_patches(
                 data_idx, sample_idx, train_excluded_coords
@@ -118,9 +120,9 @@ def create_tilt_axis_split(
         )
 
     if n_val_patches is None:
-        selected = candidates
+        selected = val_candidates
     else:
-        n_candidates = sum(len(coords) for coords in candidates.values())
+        n_candidates = sum(len(coords) for coords in val_candidates.values())
         if n_val_patches > n_candidates:
             warnings.warn(
                 f"Requested {n_val_patches} validation patches but the validation "
@@ -130,7 +132,7 @@ def create_tilt_axis_split(
                 stacklevel=2,
             )
         selected = _sample_up_to(
-            candidates,
+            val_candidates,
             n_val_patches,
             rng if rng is not None else np.random.default_rng(),
         )
@@ -301,10 +303,9 @@ def create_val_split(
         raise ValueError(
             f"The number of validation patches to be extracted from the training set "
             f"is too large for given training data size (got {n_val_patches} "
-            f"validation patches but only {n_train_patches} "
-            f"training patches available with patch size "
-            f"{patch_size}). Make sure you have enough data to train with, decrease "
-            f"'n_val_patches' or the patch size."
+            f"validation patches but only {n_train_patches} training patches available "
+            f"with patch size {patch_size}). Make sure you have enough data to train "
+            f"with, decrease 'n_val_patches' or the patch size."
         )
 
     selected = _sample_grid_coords(
