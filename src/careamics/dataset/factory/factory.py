@@ -357,7 +357,6 @@ def _create_val_predicates(
     if mask_extractor is None:
         return is_background, None
 
-    # ensured by `_create_train_dataset_and_mask_extractor`
     assert config.mask_filter is not None
     return is_background, create_mask_predicate(config.mask_filter, mask_extractor)
 
