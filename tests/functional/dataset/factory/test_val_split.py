@@ -420,3 +420,51 @@ def test_create_tilt_axis_split_datasets_with_mask():
         val_patching.get_patch_spec(i)["coords"][2] >= 16
         for i in range(val_patching.n_patches)
     )
+
+
+class _CountingCheck:
+    """Check counting its calls, classifying every patch as foreground."""
+
+    def __init__(self) -> None:
+        self.n_calls = 0
+
+    def __call__(self, spec) -> bool:
+        self.n_calls += 1
+        return False
+
+
+def test_val_split_stops_checking_once_enough_patches():
+    """Only evaluate checks until enough validation patches are found."""
+    # 2 samples x 4 x 4 grid patches
+    patching = StratifiedPatching([(2, 1, 32, 32)], (8, 8), seed=42)
+    is_background = _CountingCheck()
+    is_excluded = _CountingCheck()
+    _, val = create_val_split(
+        patching,
+        5,
+        np.random.default_rng(42),
+        is_background=is_background,
+        is_excluded=is_excluded,
+    )
+
+    assert val.n_patches == 5
+    assert is_background.n_calls == 5
+    assert is_excluded.n_calls == 5
+
+
+def test_tilt_axis_split_stops_checking_once_enough_patches():
+    """Only evaluate checks until enough tilt-axis validation patches are found."""
+    patching = StratifiedPatching([(1, 1, 32, 32, 32)], (8, 8, 8), seed=42)
+    is_background = _CountingCheck()
+    # slab of one patch row along Y: 4 x 4 = 16 candidates
+    _, val = create_tilt_axis_split(
+        patching,
+        "Y",
+        1 / 32,
+        n_val_patches=3,
+        rng=np.random.default_rng(42),
+        is_background=is_background,
+    )
+
+    assert val.n_patches == 3
+    assert is_background.n_calls == 3

@@ -37,7 +37,8 @@ def create_tilt_axis_split(
 
     When `n_val_patches` is given, that many patches are drawn uniformly from the
     candidates of all samples. If `is_background` is given, patches classified as
-    background are only drawn when there are not enough other candidates. Slab
+    background are only drawn when there are not enough other candidates. Candidates
+    are evaluated in random order until enough validation patches are found. Slab
     patches that are not selected for validation remain excluded from training.
 
     Parameters
@@ -116,90 +117,122 @@ def create_tilt_axis_split(
             "fraction or patch size."
         )
 
-    val_candidates = _filter_candidates(
-        slab_coords, stratified_patching.data_shapes, patch_size, is_excluded
+    selected = _select_val_coords(
+        slab_coords,
+        n_val_patches,
+        rng if rng is not None else np.random.default_rng(),
+        stratified_patching.data_shapes,
+        patch_size,
+        is_background,
+        is_excluded,
     )
-    if n_val_patches is None:
-        selected = val_candidates
-    else:
-        n_candidates = sum(len(coords) for coords in val_candidates.values())
-        if n_val_patches > n_candidates:
-            warnings.warn(
-                f"Requested {n_val_patches} validation patches but the validation "
-                f"region only contains {n_candidates} patches, all of them will be "
-                f"used. Increase `validation_fraction`, reduce the patch size or, if "
-                f"a mask is provided, extend it to obtain more validation patches.",
-                stacklevel=2,
-            )
-        selected = _select_val_coords(
-            val_candidates,
-            n_val_patches,
-            rng if rng is not None else np.random.default_rng(),
-            patch_size,
-            is_background,
-        )
-
-    validation_specs: list[PatchSpecs] = [
-        _grid_coord_to_spec(sample_id, grid_coord, patch_size)
-        for sample_id, coords in selected.items()
-        for grid_coord in sorted(coords)
-    ]
-    if not validation_specs:
+    n_selected = sum(len(coords) for coords in selected.values())
+    if n_selected == 0:
         raise ValueError(
             "The tilt-axis split leaves no validation patches. Increase the validation "
             "fraction, reduce the patch size or, if a mask is provided, make sure it "
             "covers part of the validation region."
         )
+    if n_val_patches is not None and n_selected < n_val_patches:
+        warnings.warn(
+            f"Requested {n_val_patches} validation patches but the validation "
+            f"region only contains {n_selected} patches, all of them will be "
+            f"used. Increase `validation_fraction`, reduce the patch size or, if "
+            f"a mask is provided, extend it to obtain more validation patches.",
+            stacklevel=2,
+        )
+
+    validation_specs: list[PatchSpecs] = []
+    for sample_id, coords in selected.items():
+        for grid_coord in sorted(coords):
+            validation_specs.append(
+                _grid_coord_to_spec(sample_id, grid_coord, patch_size)
+            )
 
     return stratified_patching, FixedPatching(validation_specs)
 
 
-def _filter_candidates(
+def _select_val_coords(
     grid_coords: Mapping[SampleID, Iterable[GridCoord]],
+    n_val_patches: int | None,
+    rng: np.random.Generator,
     data_shapes: Sequence[Sequence[int]],
     patch_size: Sequence[int],
+    is_background: Callable[[PatchSpecs], bool] | None,
     is_excluded: Callable[[PatchSpecs], bool] | None,
 ) -> dict[SampleID, list[GridCoord]]:
-    """Keep the grid coordinates that can be used as validation patches.
+    """Select validation grid coordinates uniformly across all samples.
 
-    A grid patch is kept if it lies entirely within the image and `is_excluded` is
-    not `True` for it.
+    A grid patch can be selected if it lies entirely within the image and
+    `is_excluded` is not `True` for it. Patches classified as background by
+    `is_background` are only selected if there are not enough other patches. If
+    fewer than `n_val_patches` patches can be selected, all of them are returned.
+
+    Grid patches are visited in a random order and the checks are only evaluated
+    until `n_val_patches` foreground patches are found.
 
     Parameters
     ----------
     grid_coords : Mapping of {SampleID: Iterable of GridCoord}
         Grid coordinates for each sample.
+    n_val_patches : int or None
+        Number of validation patches to select. If `None`, all patches that can be
+        selected are returned.
+    rng : numpy.random.Generator
+        Random number generator.
     data_shapes : Sequence of Sequence of int
         Shape of each image stack, with axes SC(Z)YX.
     patch_size : Sequence of int
         Patch size.
+    is_background : Callable[[PatchSpecs], bool] or None
+        Predicate returning `True` for background patches.
     is_excluded : Callable[[PatchSpecs], bool] or None
         Predicate returning `True` for patches that must not be used for validation.
 
     Returns
     -------
     dict of {SampleID: list of GridCoord}
-        Candidate grid coordinates for each sample.
+        Selected grid coordinates for each sample, with an entry for every sample.
     """
-    candidates: dict[SampleID, list[GridCoord]] = {}
+    all_coords: list[tuple[SampleID, GridCoord]] = []
     for sample_id, coords in grid_coords.items():
-        data_idx = sample_id[0]
-        spatial_shape = data_shapes[data_idx][-len(patch_size) :]
-
-        candidates[sample_id] = []
         for grid_coord in coords:
-            # the last grid cell can overlap the image boundary
-            if not _fits_in_image(grid_coord, patch_size, spatial_shape):
-                continue
+            all_coords.append((sample_id, grid_coord))
 
-            if is_excluded is not None:
-                spec = _grid_coord_to_spec(sample_id, grid_coord, patch_size)
-                if is_excluded(spec):
-                    continue
+    n_target = len(all_coords) if n_val_patches is None else n_val_patches
+    selected: dict[SampleID, list[GridCoord]] = {
+        sample_id: [] for sample_id in grid_coords
+    }
+    n_selected = 0
+    # kept aside in case there are not enough foreground patches
+    background: list[tuple[SampleID, GridCoord]] = []
 
-            candidates[sample_id].append(grid_coord)
+    for idx in rng.permutation(len(all_coords)):
+        if n_selected == n_target:
+            break
 
-    return candidates
+        sample_id, grid_coord = all_coords[idx]
+        spatial_shape = data_shapes[sample_id[0]][-len(patch_size) :]
+
+        # the last grid cell can overlap the image boundary
+        if not _fits_in_image(grid_coord, patch_size, spatial_shape):
+            continue
+
+        spec = _grid_coord_to_spec(sample_id, grid_coord, patch_size)
+        if is_excluded is not None and is_excluded(spec):
+            continue
+        if is_background is not None and is_background(spec):
+            background.append((sample_id, grid_coord))
+            continue
+
+        selected[sample_id].append(grid_coord)
+        n_selected += 1
+
+    # only reached with background patches if all grid patches were visited
+    for sample_id, grid_coord in background[: n_target - n_selected]:
+        selected[sample_id].append(grid_coord)
+
+    return selected
 
 
 def _fits_in_image(
@@ -230,103 +263,6 @@ def _fits_in_image(
         if patch_end > dim_size:
             return False
     return True
-
-
-def _select_val_coords(
-    candidates: dict[SampleID, list[GridCoord]],
-    n_val_patches: int,
-    rng: np.random.Generator,
-    patch_size: Sequence[int],
-    is_background: Callable[[PatchSpecs], bool] | None,
-) -> dict[SampleID, list[GridCoord]]:
-    """Select validation grid coordinates among the candidates.
-
-    Candidates classified as background are only selected if there are not enough
-    other candidates. If there are fewer candidates than `n_val_patches`, all of
-    them are selected.
-
-    Parameters
-    ----------
-    candidates : dict of {SampleID: list of GridCoord}
-        Candidate grid coordinates for each sample.
-    n_val_patches : int
-        Number of validation patches to select.
-    rng : numpy.random.Generator
-        Random number generator.
-    patch_size : Sequence of int
-        Patch size.
-    is_background : Callable[[PatchSpecs], bool] or None
-        Predicate returning `True` for background patches.
-
-    Returns
-    -------
-    dict of {SampleID: list of GridCoord}
-        Selected grid coordinates for each sample.
-    """
-    if is_background is None:
-        return _sample_grid_coords(candidates, n_val_patches, rng)
-
-    foreground: dict[SampleID, list[GridCoord]] = {}
-    background: dict[SampleID, list[GridCoord]] = {}
-    for sample_id, coords in candidates.items():
-        foreground[sample_id] = []
-        background[sample_id] = []
-        for grid_coord in coords:
-            spec = _grid_coord_to_spec(sample_id, grid_coord, patch_size)
-            if is_background(spec):
-                background[sample_id].append(grid_coord)
-            else:
-                foreground[sample_id].append(grid_coord)
-
-    selected = _sample_grid_coords(foreground, n_val_patches, rng)
-    n_remaining = n_val_patches - sum(len(coords) for coords in selected.values())
-    if n_remaining > 0:
-        selected_background = _sample_grid_coords(background, n_remaining, rng)
-        for sample_id, coords in selected_background.items():
-            selected[sample_id].extend(coords)
-    return selected
-
-
-def _sample_grid_coords(
-    grid_coords: Mapping[SampleID, Sequence[GridCoord]],
-    n_patches: int,
-    rng: np.random.Generator,
-) -> dict[SampleID, list[GridCoord]]:
-    """Sample grid coordinates uniformly without replacement across all samples.
-
-    Every grid coordinate has the same probability of being selected, regardless of
-    the sample it belongs to. If there are fewer grid coordinates than `n_patches`,
-    all of them are returned.
-
-    Parameters
-    ----------
-    grid_coords : Mapping of {SampleID: Sequence of GridCoord}
-        Grid coordinates for each sample.
-    n_patches : int
-        Number of grid coordinates to sample.
-    rng : numpy.random.Generator
-        Random number generator.
-
-    Returns
-    -------
-    dict of {SampleID: list of GridCoord}
-        Sampled grid coordinates for each sample, with an entry for every sample.
-    """
-    all_coords: list[tuple[SampleID, GridCoord]] = []
-    for sample_id, coords in grid_coords.items():
-        for grid_coord in coords:
-            all_coords.append((sample_id, grid_coord))
-
-    if n_patches >= len(all_coords):
-        return {sample_id: list(coords) for sample_id, coords in grid_coords.items()}
-
-    selected: dict[SampleID, list[GridCoord]] = {
-        sample_id: [] for sample_id in grid_coords
-    }
-    for idx in rng.choice(len(all_coords), n_patches, replace=False):
-        sample_id, grid_coord = all_coords[idx]
-        selected[sample_id].append(grid_coord)
-    return selected
 
 
 def _grid_coord_to_spec(
@@ -373,7 +309,8 @@ def create_val_split(
     which `is_excluded` is not `True`. They are drawn uniformly from the candidates
     of all samples. If `is_background` is given,
     patches classified as background are only selected when there are not enough
-    other candidates.
+    other candidates. Candidates are evaluated in random order until enough
+    validation patches are found.
 
     Note that the provided `stratified_patching` instance will be modified. The patches
     from the training patching strategy will never overlap with the patches from the
@@ -424,30 +361,30 @@ def create_val_split(
         )
 
     # validation patches have to lie on the grid
-    val_candidates = _filter_candidates(
+    selected = _select_val_coords(
         stratified_patching.get_included_grid_coords(),
+        n_val_patches,
+        rng,
         stratified_patching.data_shapes,
         patch_size,
+        is_background,
         is_excluded,
     )
-    n_candidates = sum(len(coords) for coords in val_candidates.values())
-    if n_val_patches > 0 and n_candidates == 0:
+    n_selected = sum(len(coords) for coords in selected.values())
+    if n_val_patches > 0 and n_selected == 0:
         raise ValueError(
             "No patch can be used for validation. Reduce the patch size or, if a mask "
             "is provided, extend it."
         )
-    if n_val_patches > n_candidates:
+    if n_selected < n_val_patches:
         warnings.warn(
-            f"Requested {n_val_patches} validation patches but only {n_candidates} "
+            f"Requested {n_val_patches} validation patches but only {n_selected} "
             f"patches can be used for validation, all of them will be used. Reduce "
             f"the patch size or, if a mask is provided, extend it to obtain more "
             f"validation patches.",
             stacklevel=2,
         )
 
-    selected = _select_val_coords(
-        val_candidates, n_val_patches, rng, patch_size, is_background
-    )
     val_patch_specs: list[PatchSpecs] = []
     for (data_idx, sample_idx), coords in selected.items():
         # exclude the chosen validation patches from training
