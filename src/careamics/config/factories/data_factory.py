@@ -1,14 +1,14 @@
 """Convenience functions to create NG data configurations."""
 
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any
 
 from careamics.config.augmentations import (
     DefaultAugs,
     XYFlipConfig,
     XYRandomRotate90Config,
 )
-from careamics.config.data import DataConfig
+from careamics.config.data import DataConfig, DataInputFormat
 from careamics.config.data.normalization_config import NormalizationConfig
 from careamics.config.data.patch_filter import (
     MaxPatchFilterConfig,
@@ -77,7 +77,7 @@ def list_spatial_augmentations(
 
 
 def create_data_configuration(
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -102,7 +102,7 @@ def create_data_configuration(
 
     Parameters
     ----------
-    data_type : {"array", "tiff", "zarr", "czi", "custom"}
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data.

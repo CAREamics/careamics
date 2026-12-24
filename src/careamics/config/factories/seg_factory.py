@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from careamics.config.algorithms import SegLossConfig
+from careamics.config.data import DataInputFormat
 from careamics.config.data.normalization_config import (
     NormalizationConfig,
     NormalizationStr,
@@ -118,7 +120,7 @@ def _get_input_size(
 def create_seg_config(
     *,
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -155,7 +157,7 @@ def create_seg_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. YX).
@@ -189,7 +191,7 @@ def create_seg_config(
 
 def create_advanced_seg_config(
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -208,8 +210,7 @@ def create_advanced_seg_config(
     patch_filter_config: SupportedPatchFilterConfig | None = None,
     # lightning parameters
     num_workers: int = -1,
-    loss: Literal["dice", "ce", "dice_ce"] = "dice_ce",
-    loss_parameters: dict[str, Any] | None = None,
+    loss: Literal["dice", "ce", "dice_ce"] | SegLossConfig = "dice_ce",
     trainer_params: dict | None = None,
     model_params: dict | None = None,
     optimizer: Literal["Adam", "Adamax", "SGD"] = "Adam",
@@ -244,7 +245,7 @@ def create_advanced_seg_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).
@@ -291,11 +292,8 @@ def create_advanced_seg_config(
         on the number of available CPUs. Unless explicitly overridden in
         `train_dataloader_params` and `val_dataloader_params`, this will be applied to
         all dataloaders.
-    loss : Literal["dice", "ce", "dice_ce"], default="dice_ce"
-        Loss function to use for training.
-    loss_parameters : dict[str, Any]
-        Parameters to the loss function. Note that `class_weights` must include
-        background weight and be of length `n_classes+1`.
+    loss : {"dice", "ce", "dice_ce"} | SegLossConfig, default="dice_ce"
+        Loss function used for training.
     trainer_params : dict | None, default=None
         Parameters for the trainer, see the relevant documentation.
     model_params : dict | None, default=None
@@ -362,7 +360,7 @@ def create_advanced_seg_config(
     algorithm_params = create_algorithm_configuration(
         dimensions=3 if data_config.is_3D() else 2,
         algorithm="seg",
-        loss={"name": loss, **(loss_parameters or {})},
+        loss={"name": loss} if isinstance(loss, str) else loss.model_dump(),
         independent_channels=False,
         n_channels_in=n_channels_in,
         n_channels_out=n_classes + 1,  # add background channel

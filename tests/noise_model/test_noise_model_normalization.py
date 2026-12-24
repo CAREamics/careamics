@@ -13,10 +13,9 @@ from careamics.config.losses import MicroSplitLossConfig
 from careamics.dataset.factory import TrainValData
 from careamics.dataset.normalization.mean_std_normalization import MeanStdNormalization
 from careamics.lightning.modules.microsplit_module import MicroSplitModule
-from careamics.models.lvae.noise_models import (
+from careamics.noise_model import (
     GaussianMixtureNoiseModel,
     MultiChannelNoiseModel,
-    multichannel_noise_model_factory,
 )
 
 pytestmark = pytest.mark.lvae
@@ -196,7 +195,7 @@ def test_microsplit_on_fit_start_normalizes_per_channel(tmp_path):
         model=LVAEConfig(architecture="LVAE", output_channels=2),
     )
     module = MicroSplitModule(algorithm_config)
-    module.set_noise_model(multichannel_noise_model_factory(nm_config))
+    module.set_noise_model(MultiChannelNoiseModel.from_config(nm_config))
 
     target_means = [100.0, 5000.0]
     target_stds = [10.0, 250.0]

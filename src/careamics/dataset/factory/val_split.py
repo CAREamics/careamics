@@ -2,11 +2,115 @@
 
 import numpy as np
 
-from ..patching import (
+from careamics.dataset.patching import (
     FixedPatching,
     PatchSpecs,
     StratifiedPatching,
 )
+
+
+def create_tilt_axis_split(
+    stratified_patching: StratifiedPatching,
+    tilt_axis: str,
+    validation_fraction: float,
+) -> tuple[StratifiedPatching, FixedPatching]:
+    """Create train and validation patching strategies split along a spatial axis.
+
+    Validation occupies a grid-aligned slab at the start of the selected axis.
+    The requested width is rounded to the nearest patch width, with a minimum of
+    one patch.
+
+    Parameters
+    ----------
+    stratified_patching : StratifiedPatching
+        Patching strategy to split.
+    tilt_axis : str
+        Axis along which to split the volume. Must be `"Z"`, `"Y"`, or `"X"`.
+    validation_fraction : float
+        Approximate fraction of the selected spatial axis reserved for validation.
+
+    Returns
+    -------
+    StratifiedPatching
+        Modified training strategy.
+    FixedPatching
+        Fixed validation strategy.
+
+    Raises
+    ------
+    ValueError
+        If the axis, fraction, patch dimensionality, or available split regions are
+        invalid.
+    """
+    patch_size = tuple(stratified_patching.patch_size)
+    if len(patch_size) != 3:
+        raise ValueError(
+            "Tilt-axis validation splitting is only supported for 3D patches."
+        )
+
+    axis_idx = "ZYX".index(tilt_axis)
+
+    all_grid_coords = stratified_patching.get_all_grid_coords()
+    validation_specs: list[PatchSpecs] = []
+
+    # loop over files
+    for data_idx, data_shape in enumerate(stratified_patching.data_shapes):
+        spatial_shape = tuple(data_shape[-3:])
+
+        # cutoff in sampling grid space
+        grid_cutoff = max(
+            1,
+            int(
+                spatial_shape[axis_idx] * validation_fraction / patch_size[axis_idx]
+                + 0.5
+            ),
+        )
+
+        # loop over sample
+        for sample_idx in range(data_shape[0]):
+            sample_id = (data_idx, sample_idx)
+            train_excluded_coords: list[tuple[int, ...]] = []
+
+            for grid_coord in all_grid_coords[sample_id]:
+                if grid_coord[axis_idx] >= grid_cutoff:
+                    continue
+
+                train_excluded_coords.append(grid_coord)
+                coord = tuple(
+                    int(grid * size)
+                    for grid, size in zip(grid_coord, patch_size, strict=True)
+                )
+                if all(
+                    start + size <= length
+                    for start, size, length in zip(
+                        coord, patch_size, spatial_shape, strict=True
+                    )
+                ):
+                    validation_specs.append(
+                        {
+                            "data_idx": data_idx,
+                            "sample_idx": sample_idx,
+                            "coords": coord,
+                            "patch_size": patch_size,
+                        }
+                    )
+
+            stratified_patching.exclude_patches(
+                data_idx, sample_idx, train_excluded_coords
+            )
+
+    if stratified_patching.n_patches == 0:
+        raise ValueError(
+            "The tilt-axis split leaves no training patches. Reduce the validation "
+            "fraction or patch size."
+        )
+    if not validation_specs:
+        raise ValueError(
+            "The tilt-axis split leaves no validation patches. Increase the validation "
+            "fraction or reduce the patch size."
+        )
+
+    return stratified_patching, FixedPatching(validation_specs)
 
 
 def create_val_split(

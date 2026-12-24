@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import warnings
 from pprint import pformat
-from typing import Annotated, Any, Generic, Literal, Self, TypeVar
+from typing import Annotated, Any, Generic, Literal, Self
 
 from bioimageio.spec.generic.v0_3 import CiteEntry
 from pydantic import (
@@ -16,9 +16,13 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from typing_extensions import TypeVar
 
 from careamics.config.algorithms import (
     CAREAlgorithm,
+    CryoCAREAlgorithm,
+    HDNAlgorithm,
+    MicroSplitAlgorithm,
     N2NAlgorithm,
     N2VAlgorithm,
     SegAlgorithm,
@@ -41,11 +45,22 @@ from careamics.utils import get_logger
 logger = get_logger(__name__)
 
 AlgorithmConfig = TypeVar(
-    "AlgorithmConfig", CAREAlgorithm, N2NAlgorithm, N2VAlgorithm, SegAlgorithm
+    "AlgorithmConfig",
+    CAREAlgorithm,
+    N2NAlgorithm,
+    N2VAlgorithm,
+    SegAlgorithm,
+    CryoCAREAlgorithm,
+    MicroSplitAlgorithm,
+    HDNAlgorithm,
+)
+
+DataConfigT = TypeVar(
+    "DataConfigT", bound=DataConfig[Any], default=DataConfig[DefaultAugs]
 )
 
 
-class Configuration(BaseModel, Generic[AlgorithmConfig]):
+class Configuration(BaseModel, Generic[AlgorithmConfig, DataConfigT]):
     """CAREamics configuration.
 
     The configuration defines all parameters used to build and train a CAREamics model.
@@ -106,7 +121,7 @@ class Configuration(BaseModel, Generic[AlgorithmConfig]):
     """Algorithm configuration, holding all parameters required to configure the
     model."""
 
-    data_config: DataConfig[DefaultAugs]
+    data_config: DataConfigT
     """Data configuration, holding all parameters required to configure the training
     data loader."""
 

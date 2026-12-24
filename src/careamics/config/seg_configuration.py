@@ -15,12 +15,8 @@ from careamics.config.validators.training_validators import (
 from .configuration import Configuration
 
 
-class SegConfiguration(Configuration):
+class SegConfiguration(Configuration[SegAlgorithm]):
     """Segmentation-specific configuration."""
-
-    algorithm_config: SegAlgorithm
-    """Algorithm configuration, holding all parameters required to configure the
-    model."""
 
     @model_validator(mode="after")
     def target_normalization_is_skipped(self: Self) -> Self:

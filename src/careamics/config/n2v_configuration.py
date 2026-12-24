@@ -17,12 +17,8 @@ from careamics.config.validators.training_validators import (
 from .configuration import Configuration
 
 
-class N2VConfiguration(Configuration):
+class N2VConfiguration(Configuration[N2VAlgorithm]):
     """N2V-specific configuration."""
-
-    algorithm_config: N2VAlgorithm
-    """Algorithm configuration, holding all parameters required to configure the
-    model."""
 
     @model_validator(mode="after")
     def target_axes_must_be_none(self: Self) -> Self:

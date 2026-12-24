@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from careamics.config.algorithms import CAREAlgorithm, N2NAlgorithm
 from careamics.config.configuration import Configuration
+from careamics.config.data import DataInputFormat
 from careamics.config.data.normalization_config import (
     NormalizationConfig,
     NormalizationStr,
@@ -103,7 +104,7 @@ def create_care_config(
     *,
     # mandatory parameters
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -141,7 +142,7 @@ def create_care_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).
@@ -183,7 +184,7 @@ def create_n2n_config(
     *,
     # mandatory parameters
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -221,7 +222,7 @@ def create_n2n_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).
@@ -262,7 +263,7 @@ def create_n2n_config(
 def create_advanced_care_config(
     *,
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -324,7 +325,7 @@ def create_advanced_care_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).
@@ -420,7 +421,7 @@ def create_advanced_care_config(
 
 def create_advanced_n2n_config(
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -481,7 +482,7 @@ def create_advanced_n2n_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).
@@ -576,7 +577,7 @@ def _create_advanced_supervised_config(
     algorithm: Literal["care", "n2n"],
     # mandatory parameters
     experiment_name: str,
-    data_type: Literal["array", "tiff", "zarr", "czi", "custom"],
+    data_type: DataInputFormat,
     axes: str,
     patch_size: Sequence[int],
     batch_size: int,
@@ -640,7 +641,7 @@ def _create_advanced_supervised_config(
     experiment_name : str
         Name of the experiment. A valid experiment name is a non-empty string that only
         contains letters, numbers, underscores, dashes and spaces.
-    data_type : Literal["array", "tiff", "zarr", "czi", "custom"]
+    data_type : DataInputFormat
         Type of the data.
     axes : str
         Axes of the data (e.g. SYX).

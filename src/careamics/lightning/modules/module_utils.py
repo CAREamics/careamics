@@ -11,10 +11,7 @@ from torchmetrics import MetricCollection
 
 from careamics.config.noise_model import MultiChannelNMConfig
 from careamics.config.support import SupportedOptimizer, SupportedScheduler
-from careamics.models.lvae.noise_models import (
-    MultiChannelNoiseModel,
-    multichannel_noise_model_factory,
-)
+from careamics.noise_model import MultiChannelNoiseModel
 from careamics.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -107,7 +104,7 @@ def load_noise_model_from_checkpoint(
     payload = checkpoint.get(NOISE_MODEL_CKPT_KEY)
     if payload is None:
         return None
-    return multichannel_noise_model_factory(MultiChannelNMConfig(**payload))
+    return MultiChannelNoiseModel.from_config(MultiChannelNMConfig(**payload))
 
 
 def log_training_stats(module: L.LightningModule, loss: Any, batch_size: int) -> None:

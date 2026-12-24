@@ -87,7 +87,6 @@ def test_lateral_context_constructor(
             coords=coord,
             patch_size=patch_size,
             multiscale_count=multiscale_count,
-            padding_mode="reflect",
         )
         assert lc_patch.shape[1] == multiscale_count
         _assert_lc_centralized(lc_patch)
@@ -109,7 +108,6 @@ def test_lateral_context_constructor_with_channels():
         coords=(0, 0),
         patch_size=(64, 64),
         multiscale_count=2,
-        padding_mode="reflect",
     )
     assert lc_patch.shape[0] == 2
     _assert_lc_centralized(lc_patch)

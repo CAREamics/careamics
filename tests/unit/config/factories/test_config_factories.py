@@ -114,7 +114,7 @@ def test_orthogonal_params(
     num_epochs = 50
     num_steps = 200
     n_val = 25
-    in_memory = True if data_type not in ["czi", "zarr"] else False
+    in_memory = data_type not in ["czi", "zarr", "mrc"]
     patch_filter = MeanStdPatchFilterConfig(mean_threshold=0.5)
     norm = SupportedNormalization.QUANTILE.value
     norm_params = {"lower_quantiles": [0.2]}

@@ -15,13 +15,11 @@ from careamics.config.factories import (
     create_advanced_hdn_config,
     create_advanced_microsplit_config,
 )
+from careamics.config.losses import MicroSplitLossConfig
 from careamics.config.noise_model import GaussianMixtureNMConfig, MultiChannelNMConfig
 from careamics.lightning.modules.hdn_module import HDNModule
 from careamics.lightning.modules.microsplit_module import MicroSplitModule
-from careamics.models.lvae.noise_models import (
-    MultiChannelNoiseModel,
-    multichannel_noise_model_factory,
-)
+from careamics.noise_model import MultiChannelNoiseModel
 
 pytestmark = pytest.mark.lvae
 
@@ -41,7 +39,7 @@ def _multichannel_nm(n_channels: int, seed: int = 0) -> MultiChannelNoiseModel:
         )
         for i in range(n_channels)
     ]
-    nm = multichannel_noise_model_factory(MultiChannelNMConfig(noise_models=configs))
+    nm = MultiChannelNoiseModel.from_config(MultiChannelNMConfig(noise_models=configs))
     assert nm is not None
     return nm
 
@@ -55,10 +53,12 @@ def _microsplit_module(
         axes="YX",
         patch_size=[64, 64],
         batch_size=2,
-        output_channels=output_channels,
+        n_channels_out=output_channels,
         multiscale_count=1,
-        gaussian_likelihood_weight=1.0 - noise_model_likelihood_weight,
-        noise_model_likelihood_weight=noise_model_likelihood_weight,
+        loss=MicroSplitLossConfig(
+            gaussian_likelihood_weight=1.0 - noise_model_likelihood_weight,
+            noise_model_likelihood_weight=noise_model_likelihood_weight,
+        ),
     )
     return MicroSplitModule(config.algorithm_config)
 
@@ -142,7 +142,7 @@ def test_hdn_set_noise_model_warns_when_gaussian_likelihood_selected():
 def test_to_config_roundtrip_reproduces_weights():
     nm = _multichannel_nm(2)
 
-    rebuilt = multichannel_noise_model_factory(nm.to_config())
+    rebuilt = MultiChannelNoiseModel.from_config(nm.to_config())
 
     assert rebuilt is not None
     torch.testing.assert_close(rebuilt.nmodel_0.weight, nm.nmodel_0.weight)
