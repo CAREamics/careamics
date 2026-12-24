@@ -1,7 +1,7 @@
 """CryoCARE Lightning Module."""
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import lightning as L
 import torch
@@ -16,6 +16,7 @@ from careamics.config.factories.config_discriminators import (
 from careamics.dataset import ImageRegionData
 from careamics.dataset.factory import TrainValSplitData
 from careamics.lightning.logger import CoLogger
+from careamics.lightning.prediction.tta import TTAVariant, predict_with_tta
 from careamics.metrics import SIPSNR
 from careamics.models.unet import UNet
 from careamics.utils.logging import get_logger
@@ -65,6 +66,7 @@ class CryoCAREModule(L.LightningModule):
         self.save_hyperparameters({"algorithm_config": config.model_dump(mode="json")})
         self.config = config
         self.model: nn.Module = UNet(**self.config.model.model_dump())
+        self.tta_variants: list[TTAVariant] | None = None
 
         self.loss_func: Callable = MSELoss()
 
@@ -181,6 +183,8 @@ class CryoCAREModule(L.LightningModule):
     ) -> ImageRegionData:
         """Predict and average one batch of paired regions.
 
+        If `tta_variants` is set, average each model call over those variants.
+
         Parameters
         ----------
         batch : (ImageRegionData, ImageRegionData)
@@ -194,7 +198,16 @@ class CryoCAREModule(L.LightningModule):
             Averaged, denormalized prediction using the odd/input metadata.
         """
         odd, even = batch
-        prediction = 0.5 * (self.model(odd.data) + self.model(even.data))
+        if self.tta_variants is not None:
+            odd_pred = predict_with_tta(
+                self.model, cast(torch.Tensor, odd.data), self.tta_variants
+            )
+            even_pred = predict_with_tta(
+                self.model, cast(torch.Tensor, even.data), self.tta_variants
+            )
+            prediction = 0.5 * (odd_pred + even_pred)
+        else:
+            prediction = 0.5 * (self.model(odd.data) + self.model(even.data))
 
         normalization = (
             self._trainer.datamodule.predict_dataset.normalization  # type: ignore[union-attr]
