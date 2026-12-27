@@ -6,7 +6,7 @@ and Artefact Removal, Prakash et al."
 """
 
 from collections.abc import Sequence
-from typing import Union
+from typing import Literal, Union
 
 import numpy as np
 import torch
@@ -64,6 +64,37 @@ class LVAE(nn.Module):
     enable_topdown_normalize_factor : bool, default=True
         Whether to scale the inference parameters of the i-th top-down layer for depth
         stabilization. Only applied when `z_dims` holds more than 4 entries.
+    gate_nonlinearity : str or None, default=None
+        Name of the gate activation. ``None`` uses ``nonlinearity``.
+    res_block_type : {"bacdbacd", "bacbac"}, default="bacdbacd"
+        Layout of each residual block.
+    scale_initialisation : bool, default=False
+        For ``bacbac``, divide the residual output by the square root of the
+        channel count when True.
+    merge_type : {"cat", "interleave"}, default="cat"
+        How a top-down merge combines its inputs. ``interleave`` alternates
+        their channels.
+    resample_type : {"strided", "interpolate"}, default="strided"
+        Resampling operator. ``interpolate`` upsamples by interpolation and a
+        1x1 convolution.
+    resample_each_block : bool, default=False
+        When True, every residual block in a layer resamples by the layer's
+        ``downsampling``. When False, only the first blocks resample, counted
+        down.
+    downsampling : list of list of int or None, default=None
+        Per-layer, per-axis number of halvings of one resampling. ``None``
+        resamples each layer once with the convolution strides.
+    latent_std : {"stable_logvar", "softplus"}, default="stable_logvar"
+        How the second half of a latent parameter tensor becomes a standard
+        deviation. ``softplus`` applies softplus and uses the result directly.
+    stochastic_padding_mode : {"zeros", "reflect"}, default="zeros"
+        Padding mode of the stochastic-block convolutions.
+    crop_q_to_even : bool, default=True
+        When True, crop inference parameters to even spatial sizes and crop the
+        prior parameters to that size.
+    var_clip_max : float or None, default=20.0
+        Upper clip on the log-variance, or on the softplus input when
+        ``latent_std`` is ``softplus``. ``None`` disables the clip.
 
     Raises
     ------
@@ -89,6 +120,17 @@ class LVAE(nn.Module):
         encoder_first_conv_kernel: int = 3,
         analytical_kl: bool = False,
         enable_topdown_normalize_factor: bool = True,
+        gate_nonlinearity: str | None = None,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        scale_initialisation: bool = False,
+        merge_type: Literal["cat", "interleave"] = "cat",
+        resample_type: Literal["strided", "interpolate"] = "strided",
+        resample_each_block: bool = False,
+        downsampling: list[list[int]] | None = None,
+        latent_std: Literal["stable_logvar", "softplus"] = "stable_logvar",
+        stochastic_padding_mode: Literal["zeros", "reflect"] = "zeros",
+        crop_q_to_even: bool = True,
+        var_clip_max: float | None = 20.0,
     ):
         """Constructor.
 
@@ -129,6 +171,38 @@ class LVAE(nn.Module):
             Whether to scale the inference parameters of the i-th top-down layer
             for depth stabilization. Only applied when `z_dims` holds more than
             4 entries.
+        gate_nonlinearity : str or None, default=None
+            Name of the gate activation. ``None`` uses ``nonlinearity``.
+        res_block_type : {"bacdbacd", "bacbac"}, default="bacdbacd"
+            Layout of each residual block.
+        scale_initialisation : bool, default=False
+            For ``bacbac``, divide the residual output by the square root of the
+            channel count when True.
+        merge_type : {"cat", "interleave"}, default="cat"
+            How a top-down merge combines its inputs. ``interleave`` alternates
+            their channels.
+        resample_type : {"strided", "interpolate"}, default="strided"
+            Resampling operator. ``interpolate`` upsamples by interpolation and a
+            1x1 convolution.
+        resample_each_block : bool, default=False
+            When True, every residual block in a layer resamples by the layer's
+            ``downsampling``. When False, only the first blocks resample,
+            counted down.
+        downsampling : list of list of int or None, default=None
+            Per-layer, per-axis number of halvings of one resampling. ``None``
+            resamples each layer once with the convolution strides.
+        latent_std : {"stable_logvar", "softplus"}
+            How the second half of a latent parameter tensor becomes a
+            standard deviation. Default is ``stable_logvar``. ``softplus``
+            applies softplus and uses the result directly.
+        stochastic_padding_mode : {"zeros", "reflect"}, default="zeros"
+            Padding mode of the stochastic-block convolutions.
+        crop_q_to_even : bool, default=True
+            When True, crop inference parameters to even spatial sizes and crop
+            the prior parameters to that size.
+        var_clip_max : float or None, default=20.0
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``. ``None`` disables the clip.
         """
         super().__init__()
 
@@ -145,8 +219,18 @@ class LVAE(nn.Module):
         self.encoder_dropout = encoder_dropout
         self.decoder_dropout = decoder_dropout
         self.nonlin = nonlinearity
+        self.gate_nonlinearity = gate_nonlinearity
+        self.res_block_type = res_block_type
+        self.scale_initialisation = scale_initialisation
+        self.merge_type = merge_type
+        self.resample_type = resample_type
+        self.resample_each_block = resample_each_block
+        self.downsampling = downsampling
         self.predict_logvar = predict_logvar
         self.analytical_kl = analytical_kl
+        self.latent_std = latent_std
+        self.stochastic_padding_mode = stochastic_padding_mode
+        self.crop_q_to_even = crop_q_to_even
         self.enable_topdown_normalize_factor = enable_topdown_normalize_factor
         self.encoder_first_conv_kernel = encoder_first_conv_kernel
         # -------------------------------------------------------
@@ -160,7 +244,7 @@ class LVAE(nn.Module):
         self.stochastic_skip = True
         self.learn_top_prior = True
         self.mode_pred = False
-        self._var_clip_max = 20
+        self._var_clip_max = var_clip_max
         self._stochastic_use_naive_exponential = False
 
         # Attributes that handle LC -> Hardcoded
@@ -207,7 +291,13 @@ class LVAE(nn.Module):
 
         # -------------------------------------------------------
         # Calculate the downsampling happening in the network
-        self.downsample = [1] * self.n_layers
+        if self.downsampling is None:
+            self.downsample = [1] * self.n_layers
+        else:
+            self.downsample = [
+                1 if self.resample_each_block or any(step > 0 for step in layer) else 0
+                for layer in self.downsampling
+            ]
         self.overall_downscale_factor = np.power(2, sum(self.downsample))
         if not self.no_initial_downscaling:  # by default do another downscaling
             self.overall_downscale_factor *= 2
@@ -279,6 +369,11 @@ class LVAE(nn.Module):
         """
         # From what I got from Ashesh, Z should not be touched in any case.
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
         conv_block = self.encoder_conv_op(
             in_channels=self.color_ch,
             out_channels=self.n_filters,
@@ -298,6 +393,9 @@ class LVAE(nn.Module):
                     nonlin=nonlin,
                     downsample=False,
                     dropout=self.encoder_dropout,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
                 )
             )
 
@@ -328,6 +426,11 @@ class LVAE(nn.Module):
         """
         multiscale_lowres_size_factor = 1
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
 
         bottom_up_layers = nn.ModuleList([])
         for i in range(self.n_layers):
@@ -376,6 +479,12 @@ class LVAE(nn.Module):
                     multiscale_lowres_size_factor=multiscale_lowres_size_factor,
                     decoder_retain_spatial_dims=self.multiscale_decoder_retain_spatial_dims,
                     output_expected_shape=output_expected_shape,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
+                    resample_type=self.resample_type,
+                    resample_each_block=self.resample_each_block,
+                    resample_scale=self._layer_resample_scale(i),
                 )
             )
 
@@ -413,6 +522,11 @@ class LVAE(nn.Module):
         """
         top_down_layers = nn.ModuleList([])
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
         # NOTE: top-down layers are created starting from the bottom-most
         for i in range(self.n_layers):
             # Check if this is the top layer
@@ -444,6 +558,16 @@ class LVAE(nn.Module):
                     normalize_latent_factor=normalize_latent_factor,
                     stochastic_use_naive_exponential=self._stochastic_use_naive_exponential,
                     analytical_kl=self.analytical_kl,
+                    latent_std=self.latent_std,
+                    stochastic_padding_mode=self.stochastic_padding_mode,
+                    crop_q_to_even=self.crop_q_to_even,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
+                    resample_type=self.resample_type,
+                    resample_each_block=self.resample_each_block,
+                    resample_scale=self._layer_resample_scale(i),
+                    merge_type=self.merge_type,
                 )
             )
         return top_down_layers
@@ -481,6 +605,13 @@ class LVAE(nn.Module):
                     conv_strides=self.decoder_conv_strides,
                     dropout=self.decoder_dropout,
                     gated=True,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=(
+                        None
+                        if self.gate_nonlinearity is None
+                        else get_activation(self.gate_nonlinearity)
+                    ),
+                    scale_initialisation=self.scale_initialisation,
                 )
             )
         return nn.Sequential(*modules)
@@ -507,6 +638,11 @@ class LVAE(nn.Module):
         """
         stride = 1 if self.no_initial_downscaling else 2
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
 
         msg = (
             f"Multiscale count ({self._multiscale_count}) should not exceed the number"
@@ -534,6 +670,9 @@ class LVAE(nn.Module):
                     nonlin=nonlin,
                     downsample=False,
                     dropout=self.encoder_dropout,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
                 ),
             )
             lowres_first_bottom_ups.append(first_bottom_up)
@@ -805,8 +944,15 @@ class LVAE(nn.Module):
         Returns
         -------
         int
-            The spatial size (height, equal to width) of the latent at that level.
+            The spatial size of the latent at that level, along the last axis when
+            ``downsampling`` is set, otherwise the height (equal to the width).
         """
+        if self.downsampling is not None:
+            size = int(self.image_size[-1])
+            repeats = self.encoder_blocks_per_layer if self.resample_each_block else 1
+            for layer in self.downsampling[: level_idx + 1]:
+                size //= 2 ** (layer[-1] * repeats)
+            return size
         actual_downsampling = level_idx + 1
         dwnsc = 2**actual_downsampling
         sz = self.get_padded_size(self.image_size)
@@ -814,6 +960,46 @@ class LVAE(nn.Module):
         w = sz[1] // dwnsc
         assert h == w
         return h
+
+    def _layer_resample_scale(self, index: int) -> list[int] | None:
+        """Return the per-axis resampling factor of one layer.
+
+        Parameters
+        ----------
+        index : int
+            Layer index. 0 is the bottom layer.
+
+        Returns
+        -------
+        list of int or None
+            ``2**n`` on each spatial axis, or ``None`` when ``downsampling`` is
+            unset.
+        """
+        if self.downsampling is None:
+            return None
+        return [2**step for step in self.downsampling[index]]
+
+    def _encoder_top_spatial_size(self) -> tuple[int, ...]:
+        """Return the spatial size of the top bottom-up tensor.
+
+        Returns
+        -------
+        tuple of int
+            Spatial size after every encoder layer's resampling.
+        """
+        spatial = [int(size) for size in self.image_size]
+        for index in range(self.n_layers):
+            scale = self._layer_resample_scale(index)
+            if scale is None:
+                continue
+            if self.resample_each_block:
+                times = self.encoder_blocks_per_layer
+            else:
+                times = self.downsample[index]
+            for _ in range(times):
+                for axis, factor in enumerate(scale):
+                    spatial[axis] //= factor
+        return tuple(spatial)
 
     def get_top_prior_param_shape(self, n_imgs: int = 1) -> tuple[int, ...]:
         """Compute the shape of the top-layer prior parameter tensor.
@@ -828,6 +1014,9 @@ class LVAE(nn.Module):
         tuple[int, ...]
             The shape of the top prior parameter tensor (mean and log-variance stacked).
         """
+        if self.downsampling is not None:
+            mu_logvar = self.z_dims[-1] * 2
+            return (n_imgs, mu_logvar, *self._encoder_top_spatial_size())
         # Compute the total downscaling performed in the Encoder
         if self.multiscale_decoder_retain_spatial_dims is False:
             dwnsc = self.overall_downscale_factor
