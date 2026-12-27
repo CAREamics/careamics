@@ -2,6 +2,7 @@
 
 __all__ = [
     "CAREAlgorithm",
+    "COSDDAlgorithm",
     "CryoCAREAlgorithm",
     "HDNAlgorithm",
     "MicroSplitAlgorithm",
@@ -15,6 +16,7 @@ __all__ = [
 
 # --- unet based
 from .care_algorithm_config import CAREAlgorithm
+from .cosdd_algorithm_config import COSDDAlgorithm
 from .cryocare_algorithm_config import CryoCAREAlgorithm
 
 # --- vae based

@@ -9,7 +9,9 @@ from careamics.config.lightning.training_configuration import (
 
 
 def create_training_configuration(
-    algorithm: Literal["care", "n2n", "n2v", "hdn", "microsplit", "cryocare", "seg"],
+    algorithm: Literal[
+        "care", "n2n", "n2v", "hdn", "microsplit", "cryocare", "seg", "cosdd"
+    ],
     trainer_params: dict,
     logger: Literal["wandb", "tensorboard", "none"],
     checkpoint_params: dict[str, Any] | None = None,
@@ -21,7 +23,7 @@ def create_training_configuration(
 
     Parameters
     ----------
-    algorithm : {"care", "n2n", "n2v", "hdn", "microsplit", "seg"}
+    algorithm : {"care", "n2n", "n2v", "hdn", "microsplit", "seg", "cosdd"}
         Algorithm type, used to select the default checkpointing preset.
     trainer_params : dict
         Parameters for Lightning Trainer class, see PyTorch Lightning documentation.
