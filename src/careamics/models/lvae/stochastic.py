@@ -1,6 +1,6 @@
 """Stochastic latent block (nn.Module) used by the LadderVAE architecture."""
 
-from typing import Union
+from typing import Literal, Union
 
 import torch
 import torch.nn as nn
@@ -9,6 +9,7 @@ from torch.distributions import kl_divergence
 from torch.distributions.normal import Normal
 
 from .utils import (
+    SoftplusStd,
     StableLogVar,
     StableMean,
     kl_normal_mc,
@@ -62,6 +63,18 @@ class NormalStochasticBlock(nn.Module):
     analytical_kl : bool, optional
         Whether to compute the KL divergence analytically instead of by a
         single-sample Monte Carlo estimate. Default is `False`.
+    latent_std : {"stable_logvar", "softplus"}, optional
+        How the second parameter half becomes a standard deviation.
+        ``stable_logvar`` uses a stable exponential of the log-variance.
+        ``softplus`` applies softplus and uses
+        the result as the standard deviation. Default is ``"stable_logvar"``.
+    stochastic_padding_mode : {"zeros", "reflect"}, optional
+        ``padding_mode`` of ``conv_in_p``, ``conv_in_q`` and ``conv_out``.
+        Default is ``"zeros"``.
+    crop_q_to_even : bool, optional
+        When True, crop the inference parameters so each spatial size larger
+        than 1 is even, and crop the prior parameters to that size. Default
+        is True.
     """
 
     def __init__(
@@ -75,6 +88,9 @@ class NormalStochasticBlock(nn.Module):
         vanilla_latent_hw: int | None = None,
         use_naive_exponential: bool = False,
         analytical_kl: bool = False,
+        latent_std: Literal["stable_logvar", "softplus"] = "stable_logvar",
+        stochastic_padding_mode: Literal["zeros", "reflect"] = "zeros",
+        crop_q_to_even: bool = True,
     ):
         """Constructor.
 
@@ -111,6 +127,18 @@ class NormalStochasticBlock(nn.Module):
         analytical_kl : bool, optional
             Whether to compute the KL divergence analytically instead of by a
             single-sample Monte Carlo estimate. Default is `False`.
+        latent_std : {"stable_logvar", "softplus"}, optional
+            How the second parameter half becomes a standard deviation.
+            ``stable_logvar`` uses a stable exponential of the log-variance.
+            ``softplus`` applies softplus and uses
+            the result as the standard deviation. Default is ``"stable_logvar"``.
+        stochastic_padding_mode : {"zeros", "reflect"}, optional
+            ``padding_mode`` of ``conv_in_p``, ``conv_in_q`` and ``conv_out``.
+            Default is ``"zeros"``.
+        crop_q_to_even : bool, optional
+            When True, crop the inference parameters so each spatial size
+            larger than 1 is even, and crop the prior parameters to that size.
+            Default is True.
         """
         super().__init__()
         assert kernel % 2 == 1
@@ -121,15 +149,35 @@ class NormalStochasticBlock(nn.Module):
         self.c_vars = c_vars
         self.conv_dims = conv_dims
         self._use_naive_exponential = use_naive_exponential
+        self._latent_std = latent_std
+        self._crop_q_to_even = crop_q_to_even
         self._vanilla_latent_hw = vanilla_latent_hw
         self._analytical_kl = analytical_kl
 
         conv_layer: ConvType = getattr(nn, f"Conv{conv_dims}d")
 
         if transform_p_params:
-            self.conv_in_p = conv_layer(c_in, 2 * c_vars, kernel, padding=pad)
-        self.conv_in_q = conv_layer(c_in, 2 * c_vars, kernel, padding=pad)
-        self.conv_out = conv_layer(c_vars, c_out, kernel, padding=pad)
+            self.conv_in_p = conv_layer(
+                c_in,
+                2 * c_vars,
+                kernel,
+                padding=pad,
+                padding_mode=stochastic_padding_mode,
+            )
+        self.conv_in_q = conv_layer(
+            c_in,
+            2 * c_vars,
+            kernel,
+            padding=pad,
+            padding_mode=stochastic_padding_mode,
+        )
+        self.conv_out = conv_layer(
+            c_vars,
+            c_out,
+            kernel,
+            padding=pad,
+            padding_mode=stochastic_padding_mode,
+        )
 
     def get_z(
         self,
@@ -171,9 +219,9 @@ class NormalStochasticBlock(nn.Module):
                 if use_uncond_mode:
                     z = sampling_distrib.mean
                 else:
-                    z = sampling_distrib.rsample()
+                    z = self._draw_latent(sampling_distrib)
             else:
-                z = sampling_distrib.rsample()
+                z = self._draw_latent(sampling_distrib)
         else:
             z = forced_latent
         return z
@@ -191,8 +239,8 @@ class NormalStochasticBlock(nn.Module):
         q_params : torch.Tensor
             The input tensor to be processed.
         var_clip_max : float or None
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``.
 
         Returns
         -------
@@ -200,7 +248,7 @@ class NormalStochasticBlock(nn.Module):
             The latent tensor sampled from q(z).
         """
         _, _, q = self.process_q_params(q_params, var_clip_max)
-        return q.rsample()
+        return self._draw_latent(q)
 
     def compute_kl_metrics(
         self,
@@ -296,7 +344,8 @@ class NormalStochasticBlock(nn.Module):
             - (optionally) 2D convolution on the input tensor to increase number of
             channels.
             - split the resulting tensor into two chunks, the mean and the log-variance.
-            - (optionally) clip the log-variance to an upper threshold.
+            - (optionally) clip the log-variance, or the softplus input, to an upper
+              threshold.
             - define the normal distribution p(z) given the parameter tensors above.
 
         Parameters
@@ -304,8 +353,8 @@ class NormalStochasticBlock(nn.Module):
         p_params : torch.Tensor
             The input tensor to be processed.
         var_clip_max : float or None
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``.
 
         Returns
         -------
@@ -323,7 +372,7 @@ class NormalStochasticBlock(nn.Module):
             p_lv = torch.clip(p_lv, max=var_clip_max)
 
         p_mu = StableMean(p_mu)
-        p_lv = StableLogVar(p_lv, enable_stable=not self._use_naive_exponential)
+        p_lv = self._wrap_scale(p_lv)
         p = Normal(p_mu.get(), p_lv.get_std())
         return p_mu, p_lv, p
 
@@ -337,9 +386,10 @@ class NormalStochasticBlock(nn.Module):
         Processing consists in:
             - convolution on the input tensor to double the number of channels.
             - split the resulting tensor into 2 chunks, respectively mean and log-var.
-            - crop the resulting tensors so that each spatial dimension larger
-            than 1 is even.
-            - (optionally) clip the log-variance to an upper threshold.
+            - when ``crop_q_to_even`` is True, crop the resulting tensors so
+            that each spatial dimension larger than 1 is even.
+            - (optionally) clip the log-variance, or the softplus input, to an upper
+              threshold.
             - define the normal distribution q(z) given the parameter tensors above.
 
         Parameters
@@ -347,8 +397,8 @@ class NormalStochasticBlock(nn.Module):
         q_params : torch.Tensor
             The input tensor to be processed.
         var_clip_max : float or None
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``.
 
         Returns
         -------
@@ -361,15 +411,16 @@ class NormalStochasticBlock(nn.Module):
         if var_clip_max is not None:
             q_lv = torch.clip(q_lv, max=var_clip_max)
 
-        h, w = q_mu.shape[-2:]
-        new_h = h - (h % 2 if h > 1 else 0)
-        new_w = w - (w % 2 if w > 1 else 0)
-        if (new_h, new_w) != (h, w):
-            q_mu = F.center_crop(q_mu, [new_h, new_w])
-            q_lv = F.center_crop(q_lv, [new_h, new_w])
+        if self._crop_q_to_even:
+            h, w = q_mu.shape[-2:]
+            new_h = h - (h % 2 if h > 1 else 0)
+            new_w = w - (w % 2 if w > 1 else 0)
+            if (new_h, new_w) != (h, w):
+                q_mu = F.center_crop(q_mu, [new_h, new_w])
+                q_lv = F.center_crop(q_lv, [new_h, new_w])
 
         q_mu = StableMean(q_mu)
-        q_lv = StableLogVar(q_lv, enable_stable=not self._use_naive_exponential)
+        q_lv = self._wrap_scale(q_lv)
         q = Normal(q_mu.get(), q_lv.get_std())
         return q_mu, q_lv, q
 
@@ -410,8 +461,8 @@ class NormalStochasticBlock(nn.Module):
             prediction mode.
             Default is `False`.
         var_clip_max : float, optional
-            The maximum value reachable by the log-variance of the latent distribution.
-            Values exceeding this threshold are clipped. Default is `None`.
+            Upper clip on the log-variance, or on the softplus input when
+            ``latent_std`` is ``softplus``. Default is `None`.
 
         Returns
         -------
@@ -435,7 +486,11 @@ class NormalStochasticBlock(nn.Module):
             debug_qvar_max = torch.max(q_lv.get())
             sampling_distrib = q
             q_size = q_mu.get().shape[-1]
-            if p_mu.get().shape[-1] != q_size and mode_pred is False:
+            if (
+                self._crop_q_to_even
+                and p_mu.get().shape[-1] != q_size
+                and mode_pred is False
+            ):
                 p_mu.centercrop_to_size(q_size)
                 p_lv.centercrop_to_size(q_size)
         else:
@@ -474,3 +529,41 @@ class NormalStochasticBlock(nn.Module):
         data["logprob_q"] = logprob_q  # (B, )
         data["qvar_max"] = debug_qvar_max
         return out, data
+
+    def _wrap_scale(self, raw_scale: torch.Tensor) -> StableLogVar:
+        """Wrap the second half of a parameter tensor as a scale.
+
+        Parameters
+        ----------
+        raw_scale : torch.Tensor
+            Second half of a latent parameter tensor.
+
+        Returns
+        -------
+        StableLogVar
+            Wrapper exposing the standard deviation.
+        """
+        if self._latent_std == "softplus":
+            return SoftplusStd(raw_scale)
+        return StableLogVar(raw_scale, enable_stable=not self._use_naive_exponential)
+
+    def _draw_latent(
+        self, sampling_distrib: torch.distributions.normal.Normal
+    ) -> torch.Tensor:
+        """Draw a latent from a diagonal normal distribution.
+
+        The noise is drawn in the default dtype, also under mixed precision.
+
+        Parameters
+        ----------
+        sampling_distrib : torch.distributions.normal.Normal
+            Distribution to draw from.
+
+        Returns
+        -------
+        torch.Tensor
+            The drawn latent.
+        """
+        mu = sampling_distrib.mean
+        std = sampling_distrib.stddev
+        return torch.empty(mu.shape, device=mu.device).normal_() * std + mu
