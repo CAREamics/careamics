@@ -6,7 +6,7 @@ and Artefact Removal, Prakash et al."
 """
 
 from collections.abc import Sequence
-from typing import Union
+from typing import Literal, Union
 
 import numpy as np
 import torch
@@ -64,6 +64,13 @@ class LVAE(nn.Module):
     enable_topdown_normalize_factor : bool, default=True
         Whether to scale the inference parameters of the i-th top-down layer for depth
         stabilization. Only applied when `z_dims` holds more than 4 entries.
+    gate_nonlinearity : str or None, default=None
+        Name of the gate activation. ``None`` uses ``nonlinearity``.
+    res_block_type : {"bacdbacd", "bacbac"}, default="bacdbacd"
+        Layout of each residual block.
+    scale_initialisation : bool, default=False
+        For ``bacbac``, divide the residual output by the square root of the
+        channel count when True.
 
     Raises
     ------
@@ -89,6 +96,9 @@ class LVAE(nn.Module):
         encoder_first_conv_kernel: int = 3,
         analytical_kl: bool = False,
         enable_topdown_normalize_factor: bool = True,
+        gate_nonlinearity: str | None = None,
+        res_block_type: Literal["bacdbacd", "bacbac"] = "bacdbacd",
+        scale_initialisation: bool = False,
     ):
         """Constructor.
 
@@ -129,6 +139,13 @@ class LVAE(nn.Module):
             Whether to scale the inference parameters of the i-th top-down layer
             for depth stabilization. Only applied when `z_dims` holds more than
             4 entries.
+        gate_nonlinearity : str or None, default=None
+            Name of the gate activation. ``None`` uses ``nonlinearity``.
+        res_block_type : {"bacdbacd", "bacbac"}, default="bacdbacd"
+            Layout of each residual block.
+        scale_initialisation : bool, default=False
+            For ``bacbac``, divide the residual output by the square root of the
+            channel count when True.
         """
         super().__init__()
 
@@ -145,6 +162,9 @@ class LVAE(nn.Module):
         self.encoder_dropout = encoder_dropout
         self.decoder_dropout = decoder_dropout
         self.nonlin = nonlinearity
+        self.gate_nonlinearity = gate_nonlinearity
+        self.res_block_type = res_block_type
+        self.scale_initialisation = scale_initialisation
         self.predict_logvar = predict_logvar
         self.analytical_kl = analytical_kl
         self.enable_topdown_normalize_factor = enable_topdown_normalize_factor
@@ -279,6 +299,11 @@ class LVAE(nn.Module):
         """
         # From what I got from Ashesh, Z should not be touched in any case.
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
         conv_block = self.encoder_conv_op(
             in_channels=self.color_ch,
             out_channels=self.n_filters,
@@ -298,6 +323,9 @@ class LVAE(nn.Module):
                     nonlin=nonlin,
                     downsample=False,
                     dropout=self.encoder_dropout,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
                 )
             )
 
@@ -328,6 +356,11 @@ class LVAE(nn.Module):
         """
         multiscale_lowres_size_factor = 1
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
 
         bottom_up_layers = nn.ModuleList([])
         for i in range(self.n_layers):
@@ -376,6 +409,9 @@ class LVAE(nn.Module):
                     multiscale_lowres_size_factor=multiscale_lowres_size_factor,
                     decoder_retain_spatial_dims=self.multiscale_decoder_retain_spatial_dims,
                     output_expected_shape=output_expected_shape,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
                 )
             )
 
@@ -413,6 +449,11 @@ class LVAE(nn.Module):
         """
         top_down_layers = nn.ModuleList([])
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
         # NOTE: top-down layers are created starting from the bottom-most
         for i in range(self.n_layers):
             # Check if this is the top layer
@@ -444,6 +485,9 @@ class LVAE(nn.Module):
                     normalize_latent_factor=normalize_latent_factor,
                     stochastic_use_naive_exponential=self._stochastic_use_naive_exponential,
                     analytical_kl=self.analytical_kl,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
                 )
             )
         return top_down_layers
@@ -481,6 +525,13 @@ class LVAE(nn.Module):
                     conv_strides=self.decoder_conv_strides,
                     dropout=self.decoder_dropout,
                     gated=True,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=(
+                        None
+                        if self.gate_nonlinearity is None
+                        else get_activation(self.gate_nonlinearity)
+                    ),
+                    scale_initialisation=self.scale_initialisation,
                 )
             )
         return nn.Sequential(*modules)
@@ -507,6 +558,11 @@ class LVAE(nn.Module):
         """
         stride = 1 if self.no_initial_downscaling else 2
         nonlin = get_activation(self.nonlin)
+        gate_nonlin = (
+            None
+            if self.gate_nonlinearity is None
+            else get_activation(self.gate_nonlinearity)
+        )
 
         msg = (
             f"Multiscale count ({self._multiscale_count}) should not exceed the number"
@@ -534,6 +590,9 @@ class LVAE(nn.Module):
                     nonlin=nonlin,
                     downsample=False,
                     dropout=self.encoder_dropout,
+                    res_block_type=self.res_block_type,
+                    gate_nonlin=gate_nonlin,
+                    scale_initialisation=self.scale_initialisation,
                 ),
             )
             lowres_first_bottom_ups.append(first_bottom_up)

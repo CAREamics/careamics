@@ -6,6 +6,7 @@ import torch
 from torch import nn
 
 from careamics.config.architectures import LVAEConfig
+from careamics.models.lvae.layers import GateLayer, ResidualBlock
 from careamics.models.model_factory import model_factory
 
 
@@ -500,3 +501,94 @@ def test_lvae(
     assert len(td_data["z"]) == len(z_dims)
     assert len(td_data["kl"]) == len(z_dims)
     assert all(kl is not None for kl in td_data["kl"])
+
+
+def _residual_blocks(model: nn.Module) -> list[ResidualBlock]:
+    return [module for module in model.modules() if isinstance(module, ResidualBlock)]
+
+
+def _child_names(block: ResidualBlock) -> list[str]:
+    return [type(module).__name__ for module in block.block]
+
+
+def test_default_lvae_blocks_keep_dropout():
+    """A default LVAE residual block keeps the bacdbacd child modules."""
+    config = LVAEConfig(architecture="LVAE", n_filters=8, z_dims=[16, 16])
+    model = model_factory(config)
+    blocks = _residual_blocks(model)
+    assert blocks
+    pair = ["BatchNorm2d", "ELU", "Conv2d", "Dropout2d"]
+    for block in blocks:
+        names = _child_names(block)
+        assert names[:4] == pair
+        assert names[4:8] == pair
+        assert any(name.startswith("Dropout") for name in names)
+        assert names[8:] == [] or names[8:] == ["GateLayer"]
+
+
+def test_bacbac_blocks_have_no_dropout_and_tanh_gate_runs():
+    """bacbac drops Dropout, and a Tanh gate builds and runs."""
+    channels = 8
+    config = LVAEConfig(
+        architecture="LVAE",
+        n_filters=channels,
+        z_dims=[16, 16],
+        multiscale_count=2,
+        nonlinearity="Mish",
+        gate_nonlinearity="Tanh",
+        res_block_type="bacbac",
+        scale_initialisation=True,
+    )
+    model = model_factory(config)
+    blocks = _residual_blocks(model)
+    assert blocks
+    ran_gate = False
+    pair = ["BatchNorm2d", "Mish", "Conv2d"]
+    for block in blocks:
+        names = _child_names(block)
+        assert not any("Dropout" in name for name in names)
+        assert names[:3] == pair
+        assert names[3:6] == pair
+        assert block.rescale == pytest.approx(channels**0.5)
+        if names[6:] == ["GateLayer"]:
+            gate = block.block[6]
+            assert isinstance(gate, GateLayer)
+            assert isinstance(gate.nonlin, nn.Tanh)
+            block.eval()
+            output = block(torch.zeros(1, channels, 16, 16))
+            assert output.shape == (1, channels, 16, 16)
+            ran_gate = True
+        else:
+            assert names[6:] == []
+    assert ran_gate
+
+
+def test_scale_initialisation_divides_by_sqrt_channels():
+    """With shared weights, scale_initialisation divides the output by sqrt(C)."""
+    channels = 8
+    plain = ResidualBlock(
+        channels=channels,
+        nonlin=nn.Mish(),
+        dropout=0.0,
+        gated=True,
+        res_block_type="bacbac",
+        gate_nonlin=nn.Tanh(),
+        scale_initialisation=False,
+    )
+    scaled = ResidualBlock(
+        channels=channels,
+        nonlin=nn.Mish(),
+        dropout=0.0,
+        gated=True,
+        res_block_type="bacbac",
+        gate_nonlin=nn.Tanh(),
+        scale_initialisation=True,
+    )
+    scaled.load_state_dict(plain.state_dict())
+    plain.eval()
+    scaled.eval()
+    inputs = torch.randn(2, channels, 12, 12)
+    with torch.no_grad():
+        plain_out = plain(inputs)
+        scaled_out = scaled(inputs)
+    torch.testing.assert_close(scaled_out, plain_out / channels**0.5)
