@@ -12,6 +12,8 @@ class SupportedActivation(StrEnum):
     - Tanh
     - ReLU
     - LeakyReLU
+    - ELU
+    - Mish
 
     All activations are defined in PyTorch.
 
@@ -25,3 +27,4 @@ class SupportedActivation(StrEnum):
     RELU = "ReLU"
     LEAKYRELU = "LeakyReLU"
     ELU = "ELU"
+    MISH = "Mish"

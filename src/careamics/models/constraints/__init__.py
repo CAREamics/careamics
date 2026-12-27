@@ -1,6 +1,7 @@
 """Model constraints."""
 
 __all__ = [
+    "COSDDConstraints",
     "CryoCAREUNetConstraints",
     "LVAEConstraints",
     "ModelConstraints",
@@ -9,6 +10,7 @@ __all__ = [
     "get_model_constraints",
 ]
 
+from .cosdd_constraints import COSDDConstraints
 from .cryocare_unet_constraints import CryoCAREUNetConstraints
 from .lvae_constraints import LVAEConstraints
 from .model_constraints import ModelConstraints
